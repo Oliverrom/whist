@@ -1,0 +1,241 @@
+/* People around the table, fire/ice effects, archetype cards, player card and event splashes. */
+
+/* =========================================================
+   People around the table (top-down)
+   ========================================================= */
+.seat.avatar-seat { background: none; border: 0; box-shadow: none; padding: 0; overflow: visible; }
+.seat.avatar-seat.hot1, .seat.avatar-seat.hot2, .seat.avatar-seat.hot3,
+.seat.avatar-seat.cold1, .seat.avatar-seat.cold2, .seat.avatar-seat.cold3,
+.seat.avatar-seat.on { background: none; box-shadow: none; border: 0; animation: none; }
+.person {
+  position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; z-index: 1; pointer-events: none;
+  transform: translate(-50%, -50%) translate(var(--ix), var(--iy)) rotate(var(--rot));
+  transition: filter .3s;
+}
+.round-table.crowded .person { width: 50px; height: 50px; }
+.avatar-svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 3px 4px rgba(0,0,0,.45)); }
+.avatar-seat .plate {
+  position: relative; z-index: 2;
+  background: linear-gradient(180deg, #fffdf6, var(--card)); color: var(--ink);
+  border: 2px solid var(--card-edge); border-radius: 10px; padding: 4px 3px; text-align: center;
+  box-shadow: 0 4px 10px rgba(0,0,0,.5);
+  transition: box-shadow .2s, border-color .2s, background .2s;
+  transform: translate(var(--ox, 0), var(--oy, 0));
+}
+.round-table:has(.avatar-seat) { margin: 26px auto 22px; }
+.avatar-seat .seat-pts { font-size: 17px; line-height: 1.1; }
+.round-table.crowded .avatar-seat .seat-pts { font-size: 14px; }
+.avatar-seat.on .plate { border-color: var(--gold-1); box-shadow: 0 0 0 2px var(--gold), 0 0 16px rgba(246,221,143,.5); }
+.avatar-seat.out .person { filter: grayscale(.8); }
+.avatar-seat:active .plate { filter: brightness(.95); }
+
+/* Burning / freezing plates and people */
+.avatar-seat.hot1 .plate { border-color: #f0a03c; box-shadow: 0 0 12px 3px rgba(255,140,30,.6), 0 4px 10px rgba(0,0,0,.5); }
+.avatar-seat.hot2 .plate { border-color: #ff8a1f; background: linear-gradient(180deg, #fff6e6, #ffe2b8); box-shadow: 0 0 18px 6px rgba(255,120,20,.75); animation: glow-hot 1.2s ease-in-out infinite; }
+.avatar-seat.hot3 .plate { border-color: #ff5a1a; background: linear-gradient(180deg, #fff0d6, #ffc98a); box-shadow: 0 0 26px 10px rgba(255,90,20,.85); animation: glow-hot .7s ease-in-out infinite; }
+.avatar-seat.hot1 .person, .avatar-seat.hot2 .person, .avatar-seat.hot3 .person { filter: drop-shadow(0 0 8px rgba(255,120,20,.9)); }
+.avatar-seat.cold1 .plate { border-color: #9cc9e8; box-shadow: 0 0 12px 3px rgba(120,190,255,.5); }
+.avatar-seat.cold2 .plate { border-color: #7fb8e6; background: linear-gradient(180deg, #f4fbff, #d6eaf8); box-shadow: 0 0 18px 6px rgba(120,190,255,.65); }
+.avatar-seat.cold3 .plate { border-color: #5aa6e0; background: linear-gradient(180deg, #eaf6ff, #c2def3); box-shadow: 0 0 26px 10px rgba(110,180,255,.8); }
+.avatar-seat.cold1 .person, .avatar-seat.cold2 .person, .avatar-seat.cold3 .person { filter: saturate(.35) brightness(1.15) drop-shadow(0 0 8px rgba(140,200,255,.9)); }
+
+/* Flames rising from the plate */
+.fx { position: absolute; inset: 0; pointer-events: none; z-index: 3; border-radius: 10px; }
+.fx.fire i {
+  position: absolute; bottom: 88%; left: var(--x); width: 13px; height: 17px; margin-left: -6.5px;
+  border-radius: 50% 50% 45% 45% / 62% 62% 38% 38%;
+  background: radial-gradient(circle at 50% 72%, #fffbd0 0 18%, #ffd23a 34%, #ff8a1f 55%, #ff3d12 72%, transparent 74%);
+  opacity: 0; animation: rise var(--d) ease-in infinite; animation-delay: var(--dl);
+  filter: blur(.4px);
+}
+.fx.fire.lv2 i { width: 16px; height: 21px; margin-left: -8px; }
+.fx.fire.lv3 i { width: 20px; height: 27px; margin-left: -10px; animation-name: rise-big; }
+@keyframes rise {
+  0% { transform: translateY(10px) scale(var(--s)); opacity: 0; }
+  15% { opacity: .95; }
+  100% { transform: translateY(-38px) scale(.15) rotate(12deg); opacity: 0; }
+}
+@keyframes rise-big {
+  0% { transform: translateY(12px) scale(var(--s)); opacity: 0; }
+  12% { opacity: 1; }
+  100% { transform: translateY(-58px) scale(.2) rotate(-12deg); opacity: 0; }
+}
+
+/* Frost, icicles and snow */
+.fx.ice .frost {
+  position: absolute; inset: 0; border-radius: 10px;
+  background:
+    radial-gradient(circle at 8% 10%, rgba(255,255,255,.95) 0 3px, transparent 4px),
+    radial-gradient(circle at 92% 18%, rgba(255,255,255,.9) 0 2px, transparent 3px),
+    radial-gradient(circle at 20% 90%, rgba(255,255,255,.9) 0 2px, transparent 3px),
+    linear-gradient(135deg, rgba(220,240,255,.55), rgba(160,210,245,.15) 40%, rgba(220,240,255,.5));
+  border: 1px solid rgba(255,255,255,.7);
+  animation: frost-shine 3s ease-in-out infinite;
+}
+.fx.ice.lv1 .frost { opacity: .45; }
+.fx.ice.lv2 .frost { opacity: .7; }
+@keyframes frost-shine { 50% { filter: brightness(1.25); } }
+.fx.ice .icicles {
+  position: absolute; left: 8px; right: 8px; top: calc(100% - 1px); height: 7px;
+  background: linear-gradient(180deg, #eaf7ff, #9fd3f5);
+  clip-path: polygon(0 0, 100% 0, 94% 100%, 88% 0, 80% 70%, 72% 0, 63% 100%, 55% 0, 46% 60%, 38% 0, 29% 100%, 21% 0, 13% 70%, 6% 0);
+}
+.fx.ice.lv1 .icicles { display: none; }
+.fx.ice.lv3 .icicles { height: 12px; }
+.fx.ice b {
+  position: absolute; top: -14px; left: var(--x); color: #e8f6ff; font-size: calc(11px * var(--s));
+  text-shadow: 0 0 4px rgba(140,200,255,.9); opacity: 0; font-weight: 400;
+  animation: fall var(--d) linear infinite; animation-delay: var(--dl);
+}
+@keyframes fall {
+  0% { transform: translateY(-10px) rotate(0); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(70px) rotate(180deg); opacity: 0; }
+}
+
+/* =========================================================
+   Archetype playing cards (tap to flip)
+   ========================================================= */
+.arch-cards {
+  display: flex; gap: 12px; overflow-x: auto; padding: 8px 4px 14px; margin: 0 -4px;
+  scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
+}
+.acard { flex: 0 0 108px; height: 150px; perspective: 700px; scroll-snap-align: start; cursor: pointer; }
+.acard.big { width: 150px; height: 208px; flex: none; margin: 12px auto; }
+.acard-inner { position: relative; width: 100%; height: 100%; transition: transform .55s cubic-bezier(.3,1.4,.5,1); transform-style: preserve-3d; }
+.acard.flipped .acard-inner { transform: rotateY(180deg); }
+.acard-face {
+  position: absolute; inset: 0; border-radius: 12px; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 10px 8px; text-align: center;
+}
+.acard-front {
+  background: linear-gradient(180deg, #fffdf6, var(--card)); color: var(--ink);
+  border: 1px solid var(--card-edge);
+  box-shadow: inset 0 0 0 4px #fffdf6, inset 0 0 0 5px rgba(212,164,65,.6), 0 8px 18px rgba(0,0,0,.45);
+}
+.acard-back {
+  transform: rotateY(180deg);
+  background: radial-gradient(circle at 50% 30%, #28704a, #0f3322); color: var(--text);
+  border: 2px solid var(--gold); box-shadow: 0 8px 18px rgba(0,0,0,.45);
+}
+.acard-corner { position: absolute; top: 6px; left: 8px; font-size: 13px; }
+.acard-corner.br { top: auto; left: auto; bottom: 6px; right: 8px; transform: rotate(180deg); }
+.acard-emoji { font-size: 40px; line-height: 1; filter: drop-shadow(0 3px 4px rgba(0,0,0,.25)); }
+.acard.big .acard-emoji { font-size: 58px; }
+.acard-emoji.sm { font-size: 24px; }
+.acard-name { font-family: var(--display); font-weight: 800; font-size: 14.5px; line-height: 1.15; }
+.acard.big .acard-name { font-size: 19px; }
+.acard-back .acard-name { color: var(--gold-1); }
+.acard-holder {
+  font-size: 12px; font-weight: 800; padding: 2px 10px; border-radius: 999px;
+  background: linear-gradient(135deg, #f6df92, #d9ac4a); color: #3a2706; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.acard-desc { font-size: 12.5px; line-height: 1.35; color: var(--text); }
+.acard.big .acard-desc { font-size: 14px; }
+.acard.reveal .acard-inner { animation: card-reveal .9s cubic-bezier(.3,1.3,.5,1) both; }
+@keyframes card-reveal { from { transform: rotateY(180deg) scale(.6); } to { transform: rotateY(0) scale(1); } }
+
+/* =========================================================
+   Player card (tap a seat)
+   ========================================================= */
+.sheet-overlay { align-items: flex-end; }
+.sheet { position: relative; width: 100%; max-width: 440px; padding: 20px 18px 10px; border-radius: 20px 20px 14px 14px; animation: sheet-up .3s ease-out both; }
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet .fx { border-radius: 20px; }
+.sheet .fx.fire i { bottom: 96%; }
+.sheet-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sheet-name { font-family: var(--display); font-size: 26px; font-weight: 800; }
+.sheet-pts { font-family: var(--display); font-size: 28px; font-weight: 800; }
+.sheet-pts.pos { color: var(--green-ink); }
+.sheet-pts.neg { color: var(--red); }
+.sheet-streak { color: var(--ink-soft); font-weight: 600; margin-top: 2px; }
+.sheet-none { text-align: center; color: var(--ink-soft); margin: 18px 0; }
+.sheet.hot1, .sheet.hot2, .sheet.hot3 { box-shadow: 0 0 30px 6px rgba(255,120,20,.6); }
+.sheet.cold1, .sheet.cold2, .sheet.cold3 { box-shadow: 0 0 30px 6px rgba(120,190,255,.6); }
+
+/* =========================================================
+   Event splash after a round
+   ========================================================= */
+.event-overlay {
+  position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center;
+  padding: 24px; background: rgba(3, 14, 9, .78); backdrop-filter: blur(4px);
+  animation: screen-in .2s ease-out both; cursor: pointer;
+}
+.event-overlay.leaving { animation: ev-out .25s ease-in both; }
+@keyframes ev-out { to { opacity: 0; transform: scale(1.04); } }
+.event-overlay.ev-fire { background: radial-gradient(circle at 50% 60%, rgba(255,110,20,.55), rgba(40,8,0,.88) 70%); }
+.event-overlay.ev-ice { background: radial-gradient(circle at 50% 50%, rgba(140,200,255,.45), rgba(4,18,34,.9) 70%); }
+.event-overlay.ev-thaw { background: radial-gradient(circle at 50% 50%, rgba(255,214,90,.4), rgba(3,14,9,.85) 70%); }
+.event-bg { position: absolute; left: 50%; top: 50%; width: 260px; height: 160px; transform: translate(-50%, -10%) scale(2.2); pointer-events: none; }
+.event-bg .fx { border-radius: 30px; }
+.event-box { position: relative; text-align: center; animation: pop .55s cubic-bezier(.2,1.6,.4,1) both; }
+.event-icon { font-size: 76px; line-height: 1; filter: drop-shadow(0 6px 16px rgba(0,0,0,.5)); }
+.ev-fire .event-icon { animation: pop .55s cubic-bezier(.2,1.6,.4,1) both, flicker-big .5s ease-in-out .55s infinite; }
+@keyframes flicker-big { 50% { transform: scale(1.08) rotate(3deg); } }
+.event-title { font-family: var(--display); font-size: 30px; font-weight: 800; color: var(--cream); margin-top: 10px; text-shadow: 0 3px 12px rgba(0,0,0,.6); }
+.ev-fire .event-title { color: #ffd76a; }
+.ev-ice .event-title { color: #d8efff; }
+.event-sub { color: var(--muted); margin-top: 6px; font-size: 16px; }
+.event-kicker { font-size: 13px; font-weight: 800; letter-spacing: .25em; text-transform: uppercase; color: var(--gold-1); }
+
+/* ---- Compact name pill, person is the star ---- */
+.seat.avatar-seat { width: auto !important; }
+.avatar-seat .plate {
+  display: flex; align-items: center; gap: 5px; white-space: nowrap;
+  padding: 3px 9px 3px 7px; border-radius: 999px; font-size: 12.5px; max-width: 128px;
+}
+.avatar-seat .plate .seat-name { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.avatar-seat .plate .seat-pts { font-size: 14px; font-family: var(--display); }
+.round-table.crowded .avatar-seat .plate { font-size: 10.5px; padding: 2px 6px; gap: 3px; max-width: 92px; }
+.round-table.crowded .avatar-seat .plate .seat-name { font-size: 10.5px; }
+.round-table.crowded .avatar-seat .plate .seat-pts { font-size: 12px; }
+.pl-arch { font-size: 13px; line-height: 1; }
+.pl-tag { font-size: 9.5px; font-weight: 700; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .04em; }
+.person-fx {
+  position: absolute; left: 50%; top: 50%; width: 76px; height: 76px; z-index: 3; pointer-events: none;
+  transform: translate(-50%, -50%) translate(var(--ix), var(--iy));
+}
+.round-table.crowded .person-fx { width: 50px; height: 50px; }
+.person-fx .fx { border-radius: 50%; }
+.person-fx .fx.fire i { bottom: 46%; }
+.person-fx .fx.ice .frost { inset: 12%; border-radius: 50%; }
+.person-fx .fx.ice .icicles { display: none; }
+.person-fx .fx.ice b { top: 0; }
+.avatar-seat.hot2 .person, .avatar-seat.hot3 .person { animation: person-heat .8s ease-in-out infinite; }
+@keyframes person-heat {
+  50% { filter: drop-shadow(0 0 14px rgba(255,100,20,1)) brightness(1.08); }
+}
+.sheet-head { align-items: center; }
+.sheet-avatar { width: 58px; height: 58px; flex: none; }
+.sheet-name { flex: 1; }
+/* pills sit below the people now: give the table room at the bottom */
+.round-table:has(.avatar-seat) { margin: 18px auto 40px; }
+/* 7+ players: smaller people and pills */
+.round-table.many .person, .round-table.many .person-fx { width: 50px; height: 50px; }
+.round-table.many .avatar-seat .plate { font-size: 10.5px; padding: 2px 6px; gap: 3px; max-width: 88px; }
+.round-table.many .avatar-seat .plate .seat-name { font-size: 10.5px; }
+.round-table.many .avatar-seat .plate .seat-pts { font-size: 12px; }
+.round-table.many .pl-arch { font-size: 11px; }
+/* 9+ players */
+.round-table.crowded .person, .round-table.crowded .person-fx { width: 42px; height: 42px; }
+.round-table.crowded .avatar-seat .plate { font-size: 9.5px; padding: 1px 5px; gap: 2px; max-width: 64px; }
+.round-table.crowded .avatar-seat .plate .seat-name { font-size: 9.5px; }
+.round-table.crowded .avatar-seat .plate .seat-pts { font-size: 10.5px; }
+.round-table.crowded .pl-arch, .round-table.crowded .pl-tag { display: none; }
+.round-table.crowded:has(.avatar-seat) { margin: 34px auto 38px; }
+
+/* =========================================================
+   Gentlemen: still figures with 3D shading and a fixed lamp shadow
+   ========================================================= */
+.person .avatar-svg { filter: drop-shadow(0 6px 5px rgba(0,0,0,.55)); }
+.round-table:has(.avatar-seat) .felt {
+  background:
+    radial-gradient(circle at 50% 38%, rgba(255,240,190,.16), transparent 55%),
+    var(--noise),
+    radial-gradient(circle at 50% 38%, var(--felt-1) 0%, var(--felt-2) 55%, var(--felt-3) 100%);
+}
+/* no "heat" pulsing of the person either – the flames around him do the work */
+.avatar-seat.hot2 .person, .avatar-seat.hot3 .person { animation: none; }
+/* 👻 Spøgelset: the gentleman himself is pale, see-through and glows cold */
+.avatar-svg.arch-ghost { opacity: .55; filter: grayscale(.7) brightness(1.35) drop-shadow(0 0 7px rgba(200,225,255,.9)); }
