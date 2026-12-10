@@ -17,7 +17,7 @@ const wildness = s => bidSpread(s) + 0.35 * (s.typeCount || 0);
 const ARCHETYPES = [
   { id: 'high', emoji: '🎩', name: 'Storspilleren', desc: 'Melder flest stik i snit',
     value: avgBid, ok: s => s.bidCount >= 2, tie: s => s.callWins },
-  { id: 'joker', emoji: '🃏', name: 'Jokeren', desc: 'Den uforudsigelige – melder vildt forskelligt og skifter spil hele tiden',
+  { id: 'joker', emoji: '🃏', name: 'Den Uforudsigelige', desc: 'Melder vildt forskelligt og skifter spil hele tiden',
     value: wildness, ok: s => s.bidCount >= 3, tie: s => s.typeCount },
   { id: 'sly', emoji: '🧐', name: 'Den Snu', desc: 'Melder lavt, men ender med mange stik',
     value: s => s.over, ok: s => s.over >= 2, tie: s => s.over / s.bidCount },
