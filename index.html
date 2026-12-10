@@ -17,12 +17,19 @@
 <body>
   <main id="app"></main>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.js" defer></script>
+  <script src="firebase-config.js"></script>
   <script src="scoring.js"></script>
   <script src="stats.js"></script>
   <script src="avatars.js"></script>
   <script src="effects.js"></script>
   <script src="screens.js"></script>
   <script src="app.js"></script>
+  <script>
+    // Cloud login/sync only when a Firebase project is configured in firebase-config.js
+    if (window.FIREBASE_CONFIG) {
+      const s = document.createElement('script'); s.type = 'module'; s.src = 'cloud.js'; document.body.appendChild(s);
+    }
+  </script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

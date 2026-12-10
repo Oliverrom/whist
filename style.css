@@ -604,3 +604,32 @@ table.score.board th.rank, table.score.board td.rank { width: 9%; }
 .rr-sign.neg { color: var(--red); border-color: var(--red); }
 .result-row input[type=number] { width: 76px; flex: none; margin: 0; text-align: center; font-weight: 800; font-size: 18px; padding: 8px; }
 .rr-pay { width: 88px; flex: none; text-align: right; font-size: 12.5px; color: var(--ink-soft); font-weight: 700; }
+
+/* Cloud account */
+.account-bar { display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-bottom: -6px; }
+.acc-status { font-size: 13px; color: var(--muted); font-weight: 600; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-btn { width: auto; margin: 0; padding: 7px 14px; font-size: 13px; }
+input.pw { width: 100%; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--gold); background: var(--card); color: var(--ink); }
+.code-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.code-box .code { font-family: var(--body); font-weight: 800; font-size: 26px; letter-spacing: .18em; }
+.code-box button { width: auto; margin: 0; padding: 10px 16px; color: var(--ink); background: transparent; border-color: var(--card-edge); box-shadow: none; }
+
+#rsum.bad { color: var(--lose); font-weight: 700; }
+
+/* Shared / own game choice + join code on the game */
+.kind-item { align-items: center; gap: 14px; }
+.kind-icon { font-size: 28px; flex: none; }
+.kind-item small { line-height: 1.35; }
+.code-strip {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 8px 8px 14px; border-radius: 999px; border: 1px solid var(--panel-line);
+  background: rgba(255,255,255,.05); font-size: 13.5px; color: var(--muted);
+}
+.code-strip b { color: var(--gold-1); letter-spacing: .14em; font-size: 15px; }
+.code-strip button { width: auto; margin: 0; padding: 6px 14px; font-size: 13px; }
+.bottom-bar > button { max-width: 480px; margin: 0 auto; }
+details.season summary { display: flex; justify-content: space-between; gap: 10px; cursor: pointer; list-style: none; }
+details.season summary span { color: var(--ink-soft); font-size: 13px; }
+details.season[open] summary { margin-bottom: 10px; }
+details.season .table-wrap { margin: 0 -6px; }
+table.score.board tr.total td { font-size: 14px; }

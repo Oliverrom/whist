@@ -1,56 +1,54 @@
-// Start page, "Nyt spil" (choose group -> who's here -> seating) and the group page.
+// Start page, "Nyt spil" (shared or own game -> who's here -> seating) and the group page.
 // Uses helpers from app.js (loadGroups, groupGames, roundTable, esc, ...), available when these run.
 
+const isShared = () => !!(window.cloud && cloud.enabled);
+const groupStatus = g => (isShared() ? (g.cloud ? '☁ delt' : 'ikke delt endnu') : '');
+
 // ---------- Start page ----------
-// Group bar (tap = Mine grupper) · Nyt spil · Igangværende spil · Tidligere spil — for the chosen group.
+// Nyt spil · Igangværende spil · Dine grupper (shared) · Mine egne spil (only on this phone)
 function viewHome() {
-  const grp = activeGroup();
-  const games = grp ? groupGames(grp.id).sort((a, b) => b.createdAt - a.createdAt) : [];
-  const active = games.filter(g => !g.endedAt);
-  const done = games.filter(g => g.endedAt);
+  const groups = loadGroups();
+  const all = loadGames().slice().sort((a, b) => b.createdAt - a.createdAt);
+  const ongoing = all.filter(g => !g.endedAt);
+  const own = all.filter(g => g.private && g.endedAt);
+  const label = g => (g.private ? 'Eget spil' : (groups.find(x => x.id === g.groupId) || {}).name || '');
   app.innerHTML = `
+    ${accountBar()}
     ${logoSvg()}
     <div class="brand">Whist</div>
     <div class="brand-suits"><span>♠</span><span>♥</span><span>♦</span><span>♣</span></div>
-    <div class="group-bar card" data-go="#groups">
-      <span class="gb-label">Gruppe</span>
-      <span class="gb-name">${grp ? esc(grp.name) : 'Ingen gruppe'}</span>
-      <span class="gb-meta">${grp ? `${grp.members.length} spillere · skift ›` : 'opret ›'}</span>
-    </div>
     <button class="primary" data-go="#new">Nyt spil</button>
-    ${active.length ? `<h2>Igangværende spil</h2>${active.map(g => gameItem(g)).join('')}` : ''}
-    <h2>Tidligere spil</h2>
-    ${done.length ? done.map(g => gameItem(g)).join('') : '<p class="hint">Ingen afsluttede spil endnu.</p>'}
-    <div class="bottom-bar"><div class="row">
-      <button data-go="#stats">🏆 Leaderboard</button>
-      <button data-go="#table">Takstoversigt</button>
-    </div></div>
+    ${ongoing.length ? `<h2>Igangværende spil</h2>${ongoing.map(g => gameItem(g, label(g))).join('')}` : ''}
+
+    <h2>Dine grupper</h2>
+    ${groups.map(g => `<div class="card list-item group-item" data-go="#group/${g.id}">
+        <div class="item-main"><b>${esc(g.name)}</b><small>${g.members.length} spillere · ${groupGames(g.id).length} spil${groupStatus(g) ? ' · ' + groupStatus(g) : ''}</small></div>
+        <span class="gi-arrow">›</span>
+      </div>`).join('') || '<p class="hint">Ingen grupper endnu. Start et delt spil, eller tilslut dig en gruppe med en kode.</p>'}
+    ${joinForm()}
+
+    <h2>Mine egne spil</h2>
+    ${own.length ? own.map(g => gameItem(g)).join('') : '<p class="hint">Spil du laver som "Mit eget spil" – kun på denne telefon og ikke delt.</p>'}
+    <div class="bottom-bar"><button data-go="#table">Takstoversigt</button></div>
   `;
+  bindJoinForm();
 }
 
-// ---------- Mine grupper ----------
-function viewGroups() {
-  const groups = loadGroups();
-  const cur = activeGroup();
-  app.innerHTML = `
-    <h1>Mine grupper</h1>
-    <p class="sub">Tryk på en gruppe for at vælge den.</p>
-    ${groups.map(g => `<div class="card list-item group-item ${cur && g.id === cur.id ? 'current' : ''}" data-pick="${g.id}">
-        <div class="item-main"><b>${esc(g.name)}</b><small>${g.members.length} spillere · ${groupGames(g.id).length} spil</small></div>
-        <button class="edit-group" data-edit="${g.id}">Rediger</button>
-      </div>`).join('') || '<p class="hint">Ingen grupper endnu.</p>'}
-    <div class="inline-form"><input type="text" id="newgroup" maxlength="30" placeholder="Navn på ny gruppe"><button id="addgroup">+ Opret</button></div>
-    <button class="ghost" data-go="#">Tilbage</button>
-  `;
-  app.querySelectorAll('[data-pick]').forEach(el => el.onclick = e => {
-    if (e.target.closest('[data-edit]')) return;
-    setActiveGroup(el.dataset.pick); go('#');
-  });
-  app.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => go('#group/' + b.dataset.edit));
-  document.getElementById('addgroup').onclick = () => {
-    const name = document.getElementById('newgroup').value.trim();
-    if (!name) return showMessage('Skriv et navn til gruppen.');
-    go('#group/' + newGroup(name).id);
+// "Join with a code" – only in the cloud version
+function joinForm() {
+  if (!isShared()) return '';
+  if (!cloud.user) return '<p class="hint">Har du fået en kode? <a href="#login">Log ind</a> for at tilslutte dig.</p>';
+  return `<div class="inline-form"><input type="text" id="joincode" maxlength="12" placeholder="Har du en kode? Fx K7Q2MX" autocapitalize="characters"><button id="joinbtn">Tilslut</button></div>`;
+}
+function bindJoinForm() {
+  const joinBtn = document.getElementById('joinbtn');
+  if (!joinBtn) return;
+  joinBtn.onclick = async () => {
+    const code = document.getElementById('joincode').value.trim();
+    if (!code) return;
+    joinBtn.disabled = true;
+    try { const gid = await cloud.join(code); go('#group/' + gid); }
+    catch (e) { joinBtn.disabled = false; showMessage(e.message === 'Ukendt gruppekode' ? 'Den kode findes ikke. Tjek at den er skrevet rigtigt.' : 'Kunne ikke tilslutte: ' + (e.code || e.message)); }
   };
 }
 
@@ -64,30 +62,76 @@ function gameItem(g, groupName = '') {
   </div>`;
 }
 
+// The group code shown at the top of a shared game, so people at the table can join right away.
+function gameCodeBar(g) {
+  if (g.private) return '<div class="code-strip"><span>Eget spil · kun på denne telefon</span></div>';
+  const grp = loadGroups().find(x => x.id === g.groupId);
+  if (!grp || !grp.code) return '';
+  return `<div class="code-strip"><span>${esc(grp.name)} · kode <b>${esc(grp.code)}</b></span><button data-sharecode="${grp.id}">Del</button></div>`;
+}
+async function shareGroupCode(grp) {
+  const text = `Tilslut dig "${grp.name}" i 4 Mands Whist: åbn ${location.origin}${location.pathname}, log ind og brug koden ${grp.code}`;
+  try {
+    if (navigator.share) await navigator.share({ title: '4 Mands Whist', text });
+    else { await navigator.clipboard.writeText(text); showMessage('Koden og linket er kopieret.'); }
+  } catch { /* share sheet closed */ }
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-sharecode]');
+  if (!b) return;
+  const grp = loadGroups().find(x => x.id === b.dataset.sharecode);
+  if (grp) shareGroupCode(grp);
+});
+
 // ---------- Nyt spil ----------
-// newState = { groupId, seats: [names in seat order, clockwise], pick: index of seat tapped for swapping }
+// newState = { kind: null | 'shared' | 'own', groupId, seats: [names clockwise], pick: seat tapped for swapping }
 let newState = null;
 
 function viewNew() {
   const groups = loadGroups();
-  if (!newState) {
-    const cur = activeGroup();
-    newState = cur ? { groupId: cur.id, seats: cur.members.slice(0, MAX_PLAYERS), pick: null } : { groupId: null, seats: [], pick: null };
-  }
+  if (!newState) newState = { kind: null, groupId: null, seats: [], pick: null };
   const st = newState;
   const grp = groups.find(g => g.id === st.groupId);
 
-  // Step 1: choose the group
-  if (!grp) {
+  // Step 1: shared or own game?
+  if (!st.kind) {
     app.innerHTML = `
       <h1>Nyt spil</h1>
+      <p class="sub">Hvilken slags spil?</p>
+      <div class="card list-item kind-item" data-kind="shared">
+        <span class="kind-icon">☁</span>
+        <div class="item-main"><b>Delt spil</b><small>Spil i en gruppe. Gruppen får en kode, så andre kan joine, følge med og taste runder – og I får et fælles leaderboard.</small></div>
+        <span class="gi-arrow">›</span>
+      </div>
+      <div class="card list-item kind-item" data-kind="own">
+        <span class="kind-icon">📱</span>
+        <div class="item-main"><b>Mit eget spil</b><small>Kun på denne telefon. Du skriver selv navnene, og spillet deles ikke.</small></div>
+        <span class="gi-arrow">›</span>
+      </div>
+      <button class="ghost" data-go="#">Tilbage</button>
+    `;
+    app.querySelectorAll('[data-kind]').forEach(el => el.onclick = () => {
+      st.kind = el.dataset.kind;
+      if (st.kind === 'own') st.seats = ['', '', '', ''];
+      viewNew();
+    });
+    return;
+  }
+
+  // Step 2 (shared): choose or create the group
+  if (st.kind === 'shared' && !grp) {
+    app.innerHTML = `
+      <h1>Delt spil</h1>
       <p class="sub">Hvilken gruppe spiller?</p>
       ${groups.map(g => `<div class="card list-item group-item" data-pickgroup="${g.id}">
           <div class="item-main"><b>${esc(g.name)}</b><small>${g.members.length ? g.members.map(esc).join(', ') : 'Ingen medlemmer endnu'}</small></div>
           <span class="gi-arrow">›</span>
         </div>`).join('')}
-      <div class="inline-form"><input type="text" id="newgroup" maxlength="30" placeholder="Ny gruppe…"><button id="addgroup">+ Opret</button></div>
-      <button class="ghost" data-go="#">Tilbage</button>
+      <h2>Ny gruppe</h2>
+      <div class="inline-form"><input type="text" id="newgroup" maxlength="30" placeholder="Navn, fx Herreklubben"><button id="addgroup">+ Opret</button></div>
+      <p class="hint">En ny gruppe får automatisk en kode, som andre kan bruge til at joine.</p>
+      ${joinForm()}
+      <button class="ghost" id="backkind">Tilbage</button>
     `;
     app.querySelectorAll('[data-pickgroup]').forEach(el => el.onclick = () => {
       const g = groups.find(x => x.id === el.dataset.pickgroup);
@@ -98,38 +142,58 @@ function viewNew() {
     document.getElementById('addgroup').onclick = () => {
       const name = document.getElementById('newgroup').value.trim();
       if (!name) return showMessage('Skriv et navn til gruppen.');
-      st.groupId = newGroup(name).id; st.seats = [];
+      const g = newGroup(name);
+      st.groupId = g.id; st.seats = [];
       viewNew();
+      showMessage(`Gruppen "${g.name}" er oprettet med koden ${g.code}. Tilføj spillerne nedenfor – koden kan deles fra spillet.`);
     };
+    document.getElementById('backkind').onclick = () => { st.kind = null; viewNew(); };
+    bindJoinForm();
     return;
   }
 
-  // Step 2: who's here + seating
+  // Step 3: who's here + seating
+  const own = st.kind === 'own';
   const n = st.seats.length;
+  const filled = st.seats.filter(x => x.trim()).length;
   const here = m => st.seats.some(x => sameName(x, m));
   app.innerHTML = `
     <h1>Nyt spil</h1>
     <div class="group-bar card" id="changegroup">
-      <span class="gb-label">Gruppe</span><span class="gb-name">${esc(grp.name)}</span><span class="gb-meta">skift ›</span>
+      <span class="gb-label">${own ? 'Eget spil' : 'Gruppe'}</span>
+      <span class="gb-name">${own ? 'Kun på denne telefon' : esc(grp.name)}</span>
+      <span class="gb-meta">skift ›</span>
     </div>
-    <h2>Hvem er med?</h2>
-    <p class="hint">Tryk for at fjerne dem, der ikke kan i dag.</p>
-    <div class="member-chips attend">${grp.members.map(m => `<button data-attend="${esc(m)}" class="${here(m) ? 'on' : ''}">${here(m) ? '✓ ' : ''}${esc(m)}</button>`).join('')}</div>
+    ${own ? '' : `
+      ${grp.code ? `<div class="code-strip"><span>Kode til at joine: <b>${esc(grp.code)}</b></span><button data-sharecode="${grp.id}">Del</button></div>` : ''}
+      <h2>Hvem er med?</h2>
+      <p class="hint">Tryk for at fjerne dem, der ikke kan i dag.</p>
+      <div class="member-chips attend">${grp.members.map(m => `<button data-attend="${esc(m)}" class="${here(m) ? 'on' : ''}">${here(m) ? '✓ ' : ''}${esc(m)}</button>`).join('')}</div>
+      <div class="inline-form"><input type="text" id="newmember" maxlength="20" placeholder="Ny spiller i gruppen"><button id="addmember">+ Tilføj</button></div>`}
 
     <h2>Bordet</h2>
-    <p class="hint">${n >= 4
-      ? (st.pick !== null ? `Tryk på den plads, ${esc(st.seats[st.pick])} skal bytte med.` : 'Tryk på to spillere for at bytte plads, så det passer med hvordan I sidder (med uret).')
+    <p class="hint">${own ? 'Skriv navnene som I sidder (med uret).'
+      : n >= 4 ? (st.pick !== null ? `Tryk på den plads, ${esc(st.seats[st.pick])} skal bytte med.` : 'Tryk på to spillere for at bytte plads, så det passer med hvordan I sidder (med uret).')
       : 'Der skal være mindst 4 spillere.'}</p>
-    ${n ? roundTable(n, i => `<div class="seat-name">${esc(st.seats[i])}</div>`, {
-        cls: i => 'tap seat-pick ' + (st.pick === i ? 'on' : ''), attr: i => `data-seat="${i}"`,
+    ${n ? roundTable(n, i => own
+        ? `<input type="text" data-name="${i}" maxlength="20" autocomplete="off" placeholder="Plads ${i + 1}" value="${esc(st.seats[i])}">`
+        : `<div class="seat-name">${esc(st.seats[i])}</div>`, {
+        cls: i => (own ? '' : 'tap seat-pick ' + (st.pick === i ? 'on' : '')), attr: i => (own ? '' : `data-seat="${i}"`),
         center: `<div class="suits">${suitsHtml}</div><div>${n} spillere</div><div class="clockwise">↻ med uret</div>`,
       }) : ''}
+    ${own ? `<div class="row"><button id="minus" ${n <= 4 ? 'disabled' : ''}>− Plads</button><button id="plus" ${n >= MAX_PLAYERS ? 'disabled' : ''}>+ Plads</button></div>` : ''}
     ${n > 4 ? `<p class="hint center">${n - 4} sidder over hver runde. Efter hver runde rykker alle én plads med uret.</p>` : ''}
     <button class="primary" id="start" ${n >= 4 && n <= MAX_PLAYERS ? '' : 'disabled'}>Start spil</button>
     <button id="toresult" ${n >= 4 && n <= MAX_PLAYERS ? '' : 'disabled'}>Indtast slutresultat i stedet</button>
     <button class="ghost" data-go="#">Tilbage</button>
   `;
-  document.getElementById('changegroup').onclick = () => { st.groupId = null; st.seats = []; st.pick = null; viewNew(); };
+  document.getElementById('changegroup').onclick = () => { newState = { kind: null, groupId: null, seats: [], pick: null }; viewNew(); };
+  // own game: free names and +/- seats
+  app.querySelectorAll('[data-name]').forEach(inp => inp.oninput = () => { st.seats[+inp.dataset.name] = inp.value; });
+  const minus = document.getElementById('minus'), plus = document.getElementById('plus');
+  if (minus) minus.onclick = () => { if (st.seats.length > 4) { st.seats.pop(); viewNew(); } };
+  if (plus) plus.onclick = () => { if (st.seats.length < MAX_PLAYERS) { st.seats.push(''); viewNew(); } };
+  // shared game: attendance, new members and seat swapping
   app.querySelectorAll('[data-attend]').forEach(b => b.onclick = () => {
     const m = b.dataset.attend;
     if (here(m)) st.seats = st.seats.filter(x => !sameName(x, m));
@@ -137,6 +201,15 @@ function viewNew() {
     st.pick = null;
     viewNew();
   });
+  const addm = document.getElementById('addmember');
+  if (addm) addm.onclick = () => {
+    const name = document.getElementById('newmember').value.trim();
+    if (!name) return;
+    if (grp.members.some(m => sameName(m, name))) return showMessage(`${name} er allerede i gruppen.`);
+    addMembers(grp.id, [name]);
+    if (st.seats.length < MAX_PLAYERS) st.seats.push(name);
+    viewNew();
+  };
   app.querySelectorAll('[data-seat]').forEach(el => el.onclick = () => {
     const i = +el.dataset.seat;
     if (st.pick === null) st.pick = i;
@@ -146,13 +219,22 @@ function viewNew() {
     }
     viewNew();
   });
-  document.getElementById('toresult').onclick = () => { if (st.seats.length >= 4) go('#result'); };
+  const names = () => st.seats.map(x => x.trim());
+  const valid = () => {
+    const ns = names();
+    if (ns.length < 4) return false;
+    if (ns.some(x => !x)) { showMessage('Udfyld alle pladser (eller fjern en plads).'); return false; }
+    if (new Set(ns.map(x => x.toLowerCase())).size !== ns.length) { showMessage('To spillere har samme navn.'); return false; }
+    return true;
+  };
+  document.getElementById('toresult').onclick = () => { if (valid()) { st.seats = names(); go('#result'); } };
   document.getElementById('start').onclick = () => {
-    const names = st.seats.map(x => x.trim());
-    if (names.length < 4) return;
+    if (!valid()) return;
     const id = Date.now().toString(36);
-    updateGame({ id, groupId: grp.id, createdAt: Date.now(), endedAt: null, players: names, rounds: [] });
-    setActiveGroup(grp.id);
+    updateGame(own
+      ? { id, groupId: null, private: true, createdAt: Date.now(), endedAt: null, players: names(), rounds: [] }
+      : { id, groupId: grp.id, createdAt: Date.now(), endedAt: null, players: names(), rounds: [] });
+    if (!own) setActiveGroup(grp.id);
     newState = null;
     go('#game/' + id);
   };
@@ -163,26 +245,35 @@ function viewGroup(id) {
   const grp = loadGroups().find(g => g.id === id);
   if (!grp) return go('#');
   setActiveGroup(grp.id);
-  const games = groupGames(grp.id);
+  const games = groupGames(grp.id).sort((a, b) => b.createdAt - a.createdAt);
+  const ongoing = games.filter(g => !g.endedAt), done = games.filter(g => g.endedAt);
   app.innerHTML = `
     <h1>${esc(grp.name)}</h1>
-    <p class="sub">${grp.members.length} spillere · ${games.length} spil</p>
-    <button class="primary" id="playgroup">Nyt spil med gruppen</button>
-    <button data-go="#stats">🏆 Gruppens leaderboard</button>
+    <p class="sub">${grp.members.length} spillere · ${games.length} spil${groupStatus(grp) ? ' · ' + groupStatus(grp) : ''}</p>
+    <div class="row">
+      <button class="primary" id="playgroup">Nyt spil</button>
+      <button data-go="#stats/${grp.id}">🏆 Leaderboard</button>
+    </div>
+    ${ongoing.length ? `<h2>Igangværende spil</h2>${ongoing.map(g => gameItem(g)).join('')}` : ''}
+    <h2>Tidligere spil</h2>
+    ${done.length ? done.map(g => gameItem(g)).join('') : '<p class="hint">Ingen afsluttede spil endnu.</p>'}
 
+    ${grp.code ? `<h2>Kode</h2>
+      <div class="code-box card"><span class="code">${esc(grp.code)}</span><button data-sharecode="${grp.id}">Del kode</button></div>
+      <p class="hint">${isShared() ? 'Andre logger ind og skriver koden på forsiden for at joine. Så ser de gruppens spil live og kan selv taste runder.' : 'Koden bruges, når appen deles i skyen.'}</p>` : ''}
     <h2>Medlemmer</h2>
     <div class="member-list">${grp.members.map(m => `<span class="member">${esc(m)}<button data-remove-member="${esc(m)}" aria-label="Fjern">✕</button></span>`).join('') || '<span class="hint">Ingen medlemmer endnu.</span>'}</div>
     <div class="inline-form"><input type="text" id="newmember" maxlength="20" placeholder="Tilføj spiller"><button id="addmember">+ Tilføj</button></div>
-    <p class="hint">Er et medlem ikke med i et spil, betaler de gennemsnittet af de andres betaling på leaderboardet.</p>
+    <p class="hint">Er et medlem ikke med i et spil, betaler de gennemsnittet af de andres betaling i stillingen.</p>
 
     <h2>Navn</h2>
     <div class="inline-form"><input type="text" id="rename" maxlength="30" value="${esc(grp.name)}"><button id="saverename">Omdøb</button></div>
 
     <button class="danger" id="delgroup">Slet gruppe</button>
-    <button class="ghost" data-go="#groups">Tilbage</button>
+    <button class="ghost" data-go="#">Tilbage</button>
   `;
   document.getElementById('playgroup').onclick = () => {
-    newState = { groupId: grp.id, seats: grp.members.slice(0, MAX_PLAYERS), pick: null };
+    newState = { kind: 'shared', groupId: grp.id, seats: grp.members.slice(0, MAX_PLAYERS), pick: null };
     location.hash = '#new'; // route() keeps newState on the new-game screen
   };
   document.getElementById('addmember').onclick = () => {
@@ -209,7 +300,7 @@ function viewGroup(id) {
       saveGames(loadGames().filter(g => g.groupId !== grp.id));
       const rest = loadGroups();
       if (rest.length) setActiveGroup(rest[0].id); else localStorage.removeItem(ACTIVE_KEY);
-      go('#groups');
+      go('#');
     }, 'Slet');
   };
 }
@@ -222,9 +313,9 @@ let resultState = null;
 function viewResult(id) {
   const editing = id ? getGame(id) : null;
   if (id && (!editing || !editing.finalScores)) return go('#');
-  if (!editing && (!newState || !newState.groupId)) return go('#new');
-  const grp = loadGroups().find(g => g.id === (editing ? editing.groupId : newState.groupId));
-  const key = editing ? editing.id : 'new:' + grp.id;
+  if (!editing && (!newState || (!newState.groupId && newState.kind !== 'own'))) return go('#new');
+  const grp = loadGroups().find(g => g.id === (editing ? editing.groupId : newState.groupId)); // null for an own game
+  const key = editing ? editing.id : 'new:' + (grp ? grp.id : 'own');
   if (!resultState || resultState.key !== key) {
     const values = {};
     if (editing) editing.players.forEach((p, i) => { values[p] = { v: Math.abs(editing.finalScores[i]), neg: editing.finalScores[i] < 0 }; });
@@ -244,7 +335,7 @@ function viewResult(id) {
 
   app.innerHTML = `
     <h1>${editing ? 'Ret resultat' : 'Indtast resultat'}</h1>
-    <p class="sub">${grp ? esc(grp.name) : ''} · skriv hver spillers slutpoint</p>
+    <p class="sub">${grp ? esc(grp.name) : 'Eget spil'} · skriv hver spillers slutpoint</p>
     <div class="inline-form date-row"><label for="rdate">Dato</label><input type="date" id="rdate" value="${rs.date}"></div>
 
     <h2>Hvem var med?</h2>
@@ -284,7 +375,9 @@ function viewResult(id) {
       app.querySelector(`[data-pay="${i}"]`).textContent = v === null ? '' : `betaler ${kr(payment(v))}`;
       if (v !== null) { sum += v; pot += payment(v); }
     });
-    document.getElementById('rsum').textContent = players.length ? `Sum af point: ${fmt(sum)} · samlet pulje: ${kr(pot)}` : '';
+    const rsum = document.getElementById('rsum');
+    rsum.textContent = players.length ? `Sum af point: ${fmt(sum)}${sum !== 0 ? ' (skal give 0)' : ' ✓'} · samlet pulje: ${kr(pot)}` : '';
+    rsum.classList.toggle('bad', sum !== 0);
     remember();
   };
   app.querySelectorAll('[data-score]').forEach(inp => inp.oninput = refresh);
@@ -306,6 +399,8 @@ function viewResult(id) {
     if (players.length < 4) return;
     const scores = players.map((_, i) => score(i));
     if (scores.some(v => v === null)) return showMessage('Skriv point for alle spillere (0 hvis de gik lige op).');
+    const total = scores.reduce((x, y) => x + y, 0);
+    if (total !== 0) return showMessage(`Point skal give 0 i alt – lige nu giver de ${fmt(total)}. Tjek tallene og +/−.`);
     const [y, m, d] = document.getElementById('rdate').value.split('-').map(Number);
     const when = y ? new Date(y, m - 1, d, 20, 0).getTime() : Date.now();
     resultState = null;
@@ -315,10 +410,69 @@ function viewResult(id) {
       return go('#podium/' + editing.id);
     }
     const gid = Date.now().toString(36);
-    updateGame({ id: gid, groupId: grp.id, createdAt: when, endedAt: when + 3 * 3600000, players, rounds: [], finalScores: scores, manual: true });
-    setActiveGroup(grp.id);
+    updateGame(grp
+      ? { id: gid, groupId: grp.id, createdAt: when, endedAt: when + 3 * 3600000, players, rounds: [], finalScores: scores, manual: true }
+      : { id: gid, groupId: null, private: true, createdAt: when, endedAt: when + 3 * 3600000, players, rounds: [], finalScores: scores, manual: true });
+    if (grp) setActiveGroup(grp.id);
     newState = null;
     celebrateNext = true;
     go('#podium/' + gid);
+  };
+}
+
+// ---------- Account (cloud login) ----------
+function accountBar() {
+  if (!window.cloud || !cloud.enabled) return '';
+  if (!cloud.ready) return '<div class="account-bar"><span class="acc-status">Forbinder…</span></div>';
+  if (!cloud.user) return '<div class="account-bar"><button class="acc-btn" data-go="#login">Log ind · del med gruppen</button></div>';
+  const name = cloud.user.displayName || cloud.user.email || 'Logget ind';
+  return `<div class="account-bar"><span class="acc-status">☁ ${esc(name)}</span><button class="acc-btn" id="logout">Log ud</button></div>`;
+}
+document.addEventListener('click', e => {
+  if (e.target.id === 'logout') askConfirm('Log ud? Dine grupper bliver i skyen.', () => cloud.logout(), 'Log ud');
+});
+window.onCloudAuth = user => {
+  if (user && location.hash === '#login') go('#');
+  else if (!location.hash || location.hash === '#') viewHome();
+};
+
+let loginMode = 'login';
+function viewLogin() {
+  if (!window.cloud || !cloud.enabled) return go('#');
+  if (cloud.user) return go('#');
+  const signup = loginMode === 'signup';
+  app.innerHTML = `
+    ${logoSvg()}
+    <h1>${signup ? 'Opret konto' : 'Log ind'}</h1>
+    <p class="sub">Så gemmes jeres spil i skyen, og hele gruppen kan følge med og taste runder.</p>
+    <button class="primary" id="google">Fortsæt med Google</button>
+    <h2>Eller med e-mail</h2>
+    ${signup ? '<input type="text" id="lname" placeholder="Dit navn" autocomplete="name">' : ''}
+    <input type="text" id="lemail" placeholder="E-mail" autocomplete="email" inputmode="email">
+    <input type="password" id="lpw" placeholder="Adgangskode (mindst 6 tegn)" autocomplete="${signup ? 'new-password' : 'current-password'}" class="pw">
+    <button id="lsubmit">${signup ? 'Opret konto' : 'Log ind'}</button>
+    <button class="ghost" id="lswitch">${signup ? 'Har du en konto? Log ind' : 'Ny her? Opret en konto'}</button>
+    ${signup ? '' : '<button class="ghost" id="lreset">Glemt adgangskode?</button>'}
+    <button class="ghost" data-go="#">Tilbage</button>
+  `;
+  const err = e => showMessage({
+    'auth/invalid-credential': 'Forkert e-mail eller adgangskode.',
+    'auth/invalid-email': 'Den e-mail ser forkert ud.',
+    'auth/email-already-in-use': 'Der findes allerede en konto med den e-mail.',
+    'auth/weak-password': 'Adgangskoden skal være mindst 6 tegn.',
+    'auth/unauthorized-domain': 'Denne adresse er ikke godkendt i Firebase (Authorized domains).',
+  }[e.code] || 'Det gik ikke: ' + (e.code || e.message));
+  document.getElementById('google').onclick = () => cloud.loginGoogle().catch(err);
+  document.getElementById('lsubmit').onclick = () => {
+    const email = document.getElementById('lemail').value.trim(), pw = document.getElementById('lpw').value;
+    const p = signup ? cloud.signupEmail((document.getElementById('lname') || {}).value || '', email, pw) : cloud.loginEmail(email, pw);
+    p.catch(err);
+  };
+  document.getElementById('lswitch').onclick = () => { loginMode = signup ? 'login' : 'signup'; viewLogin(); };
+  const reset = document.getElementById('lreset');
+  if (reset) reset.onclick = () => {
+    const email = document.getElementById('lemail').value.trim();
+    if (!email) return showMessage('Skriv din e-mail først.');
+    cloud.resetPassword(email).then(() => showMessage('Vi har sendt en mail, så du kan vælge en ny adgangskode.')).catch(err);
   };
 }

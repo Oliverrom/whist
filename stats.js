@@ -185,15 +185,20 @@ function gameLive(g) {
 }
 
 // ---------- Group stats (Leaderboard) ----------
-// Points and archetypes come from all the group's games.
-// Money: for every finished game each player pays 75 kr + their negative score.
-// A group member who wasn't in a finished game is charged the average of what the players paid.
+// Player stats, points and archetypes: ALL the group's games (all time).
+// Money ("Stilling"): only finished games since the last reset (group.seasonStart).
+// For every finished game each player pays 75 kr + their negative score; a group member who
+// wasn't in it is charged the average of what the players paid.
 function allStats(group) {
+  const since = group.seasonStart || 0;
   const games = loadGames().filter(g => g.groupId === group.id).sort((a, b) => a.createdAt - b.createdAt);
   const P = new Map();
   const get = name => {
     const k = playerKey(name);
-    if (!P.has(k)) P.set(k, Object.assign(emptyStats(name.trim()), { paid: 0, paidGames: 0, absent: 0, absentPaid: 0 }));
+    if (!P.has(k)) P.set(k, Object.assign(emptyStats(name.trim()), {
+      paid: 0, paidGames: 0, absent: 0, seasonPts: 0, // current period (money)
+      finished: 0, allAbsent: 0,                       // all time
+    }));
     return P.get(k);
   };
   group.members.forEach(m => get(m));
@@ -203,94 +208,90 @@ function allStats(group) {
     if (g.finalScores) g.players.forEach((p, i) => { get(p).pts += g.finalScores[i]; }); // entered result: points only
     if (!g.endedAt || (!g.rounds.length && !g.finalScores)) return;
     ranking(g).filter(x => x.place === 1).forEach(x => get(x.name).gameWins++);
-    const pay = payments(g);
-    g.players.forEach((p, i) => { const s = get(p); s.paid += pay[i]; s.paidGames++; });
+    const absentees = group.members.filter(m => !g.players.some(p => sameName(p, m)));
+    g.players.forEach(p => get(p).finished++);
+    absentees.forEach(m => get(m).allAbsent++);
+    if (g.createdAt < since) return; // before the last reset: counts in stats, not in the money
+    const t = totals(g);
+    const pay = t.map(payment);
+    g.players.forEach((p, i) => { const s = get(p); s.paid += pay[i]; s.paidGames++; s.seasonPts += t[i]; });
     const avg = pay.reduce((a, b) => a + b, 0) / pay.length;
-    group.members.filter(m => !g.players.some(p => sameName(p, m))).forEach(m => {
-      const s = get(m); s.paid += avg; s.absent++; s.absentPaid += avg;
-    });
+    absentees.forEach(m => { const s = get(m); s.paid += avg; s.absent++; });
   });
-  return { players: [...P.values()], games };
+  return { players: [...P.values()], games, since };
 }
 
-function groupTabs(group) {
-  const groups = loadGroups();
-  if (groups.length < 2) return '';
-  return `<div class="group-tabs">${groups.map(g => `<button data-lbgroup="${g.id}" class="${g.id === group.id ? 'on' : ''}">${esc(g.name)}</button>`).join('')}</div>`;
-}
-function bindGroupTabs() {
-  app.querySelectorAll('[data-lbgroup]').forEach(b => b.onclick = () => { setActiveGroup(b.dataset.lbgroup); viewStats(); });
-}
+const shortDate = ts => new Date(ts).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' });
 
-function viewStats() {
-  const group = activeGroup();
-  if (!group) {
-    app.innerHTML = `<h1>Leaderboard</h1><p class="sub">Opret en gruppe og spil nogle spil først.</p><button class="ghost" data-go="#">Tilbage</button>`;
-    return;
-  }
-  const { players, games } = allStats(group);
-  const finished = games.filter(g => g.endedAt);
-  // everyone who played rounds, took part in a finished game (also entered results) or was charged for missing one
-  const board = players.filter(p => p.rounds > 0 || p.paidGames > 0 || p.absent > 0);
-  if (!board.length) {
-    app.innerHTML = `<h1>Leaderboard</h1>${groupTabs(group)}
-      <p class="sub">${esc(group.name)} – spil nogle runder, så dukker statistikken op her.</p>
-      <button class="ghost" data-go="#">Tilbage</button>`;
-    bindGroupTabs();
-    return;
-  }
-  // Most money paid (lost the most) = number 1
-  board.sort((a, b) => b.paid - a.paid || a.pts - b.pts);
-  // Same amount paid? Then fewer points ranks higher.
+// The money table for a list of players (current period or a saved one).
+function standingsTable(rows) {
+  const sorted = rows.slice().sort((a, b) => b.paid - a.paid || a.pts - b.pts);
   const better = (x, p) => Math.round(x.paid) > Math.round(p.paid) || (Math.round(x.paid) === Math.round(p.paid) && x.pts < p.pts);
-  const place = p => 1 + board.filter(x => better(x, p)).length;
-  const arch = styleArchetypes(board.filter(p => p.rounds > 0));
-  const pot = board.reduce((s, p) => s + p.paid - p.absentPaid, 0);
+  const place = p => 1 + sorted.filter(x => better(x, p)).length;
+  return `<div class="table-wrap"><table class="score board">
+    <tr><th class="rank">#</th><th class="pname-col">Spiller</th><th>Kr</th><th>Point</th><th>Spil</th></tr>
+    ${sorted.map(p => `<tr>
+      <td class="rank">${place(p)}</td>
+      <td class="pname-col">${esc(p.name)}</td>
+      <td><b>${kr(p.paid)}</b></td>
+      <td class="${cls(p.pts)}">${fmt(p.pts)}</td>
+      <td>${p.games}${p.absent ? `<small class="absent" title="${p.absent} spil uden ${esc(p.name)} – betaler gennemsnittet">+${p.absent}</small>` : ''}</td>
+    </tr>`).join('')}
+    <tr class="total"><td></td><td class="pname-col">I alt</td><td><b>${sorted.reduce((s, p) => s + Math.round(p.paid), 0)} kr</b></td><td>${fmt(sorted.reduce((s, p) => s + p.pts, 0))}</td><td></td></tr>
+  </table></div>`;
+}
+
+function viewStats(id) {
+  const group = loadGroups().find(g => g.id === id) || activeGroup();
+  if (!group) return go('#');
+  setActiveGroup(group.id);
+  const { players, games, since } = allStats(group);
+  const periodGames = games.filter(g => g.endedAt && g.createdAt >= since).length;
+  // Money table: members + anyone with a finished game in this period
+  const period = players.filter(p => p.paidGames > 0 || p.absent > 0)
+    .map(p => ({ name: p.name, paid: p.paid, pts: p.seasonPts, games: p.paidGames, absent: p.absent }));
+  // Player cards: everyone with any game ever (all time)
+  const everyone = players.filter(p => p.rounds > 0 || p.finished > 0 || p.allAbsent > 0)
+    .sort((a, b) => b.pts - a.pts);
+  const arch = styleArchetypes(everyone.filter(p => p.rounds > 0));
+  const seasons = (group.seasons || []).slice().reverse();
 
   app.innerHTML = `
     <h1>Leaderboard</h1>
-    ${groupTabs(group)}
     <p class="sub">${esc(group.name)}</p>
-    <div class="kpis">
-      <div class="kpi"><b>${finished.length}</b><span>spil</span></div>
-      <div class="kpi"><b>${games.reduce((s, g) => s + g.rounds.length, 0)}</b><span>runder</span></div>
-      <div class="kpi"><b>${board.length}</b><span>spillere</span></div>
-      <div class="kpi"><b>${Math.round(pot)}</b><span>kr i puljer</span></div>
-    </div>
     <div class="split">
       <div class="col">
-        <h2>Samlet stilling</h2>
-        <div class="table-wrap"><table class="score board">
-          <tr><th class="rank">#</th><th class="pname-col">Spiller</th><th>Kr</th><th>Point</th><th>Spil</th></tr>
-          ${board.map(p => `<tr>
-            <td class="rank">${place(p)}</td>
-            <td class="pname-col">${esc(p.name)}</td>
-            <td><b>${kr(p.paid)}</b></td>
-            <td class="${cls(p.pts)}">${fmt(p.pts)}</td>
-            <td>${p.paidGames}${p.absent ? `<small class="absent" title="${p.absent} spil uden ${esc(p.name)} – betaler gennemsnittet">+${p.absent}</small>` : ''}</td>
-          </tr>`).join('')}
-        </table></div>
-        <p class="hint">Kr = hvad man har betalt i alt: ${BUY_IN} kr indskud pr. spil + minuspoint. Den der har betalt mest står øverst. Spil = spil man har været med i. Det lille +tal er spil i gruppen, man <b>ikke</b> var med i – for dem betaler man gennemsnittet af de andres betaling. Kun afsluttede spil tæller.</p>
+        <h2>Stilling</h2>
+        <p class="hint">${since ? `Pengeopgørelse siden ${shortDate(since)}.` : 'Pengeopgørelse for alle gruppens spil.'} ${periodGames} afsluttede spil.</p>
+        ${period.length ? standingsTable(period) : '<p class="hint">Ingen afsluttede spil siden sidste nulstilling.</p>'}
+        <p class="hint">Kr = ${BUY_IN} kr indskud pr. spil + minuspoint. Den der har betalt mest står øverst. Det lille +tal er spil, man ikke var med i – for dem betaler man gennemsnittet af de andres betaling.</p>
+        ${period.length ? '<button class="danger" id="resetstanding">Nulstil stilling</button>' : ''}
+        ${seasons.length ? `<h2>Tidligere opgørelser</h2>
+          ${seasons.map(s => `<details class="season card">
+            <summary><b>${s.from ? shortDate(s.from) : 'Start'} – ${shortDate(s.to)}</b><span>${s.games} spil · ${s.standings.reduce((a, p) => a + Math.round(p.paid), 0)} kr</span></summary>
+            ${standingsTable(s.standings)}
+          </details>`).join('')}` : ''}
       </div>
       <div class="col">
         <h2>Spillere</h2>
-        ${board.map(p => {
+        <p class="hint">Statistik og arketyper for alle gruppens spil – også fra før nulstillingen.</p>
+        ${everyone.map((p, idx) => {
           const a = arch.get(p) || [];
-          const hot = streakInfo(p.hot), cold = streakInfo(-p.cold);
+          const hot = streakInfo(p.hot);
           return `<div class="pcard">
             <div class="pcard-head">
-              <span class="pcard-rank">${place(p)}.</span>
+              <span class="pcard-rank">${idx + 1}.</span>
               <span class="pcard-name">${esc(p.name)}</span>
-              <span class="pcard-pts">${kr(p.paid)}</span>
+              <span class="pcard-pts ${cls(p.pts)}">${fmt(p.pts)}</span>
             </div>
             <div class="pcard-arch">${a.length
               ? a.map(x => `<span class="arch-chip">${x.emoji} ${x.name}</span>`).join('')
               : '<span class="arch-chip none">Ingen arketype endnu</span>'}</div>
             <div class="pcard-stats">
-              <div><b class="${cls(p.pts)}">${fmt(p.pts)}</b><span>point i alt</span></div>
-              <div><b>${p.paidGames}</b><span>spil</span></div>
+              <div><b>${p.finished}</b><span>spil</span></div>
               <div><b>${p.gameWins}</b><span>vundne spil</span></div>
-              <div><b>${p.absent}</b><span>ikke med</span></div>
+              <div><b>${p.allAbsent}</b><span>ikke med</span></div>
+              <div><b>${p.rounds}</b><span>runder</span></div>
               <div><b>${p.rounds ? pct(p.roundWins, p.rounds) + '%' : '–'}</b><span>runder vundet</span></div>
               <div><b>${p.calls}</b><span>meldinger</span></div>
               <div><b>${p.calls ? pct(p.callWins, p.calls) + '%' : '–'}</b><span>meldinger vundet</span></div>
@@ -299,11 +300,24 @@ function viewStats() {
               <div><b>${fmt(p.best)}</b><span>største gevinst</span></div>
             </div>
           </div>`;
-        }).join('')}
-        <p class="hint">Arketyperne er de 3, der passer bedst til spillerens stil sammenlignet med resten af gruppen (kræver mindst 3 runder).</p>
-        <button class="ghost" data-go="#">Tilbage</button>
+        }).join('') || '<p class="hint">Spil nogle runder, så dukker statistikken op her.</p>'}
+        <p class="hint">Point til højre er point i alt for alle spil. Arketyperne er de 3, der passer bedst til spillerens stil (kræver mindst 3 runder).</p>
+        <button class="ghost" data-go="#group/${group.id}">Tilbage</button>
       </div>
     </div>
   `;
-  bindGroupTabs();
+  const reset = document.getElementById('resetstanding');
+  if (reset) reset.onclick = () => askConfirm(
+    'Nulstil stillingen? Pengeopgørelsen starter forfra fra 0. Den nuværende stilling gemmes under "Tidligere opgørelser", og spillerstatistikken bevares.',
+    () => {
+      const now = Date.now();
+      const g = loadGroups().find(x => x.id === group.id);
+      g.seasons = (g.seasons || []).concat([{
+        from: since || null, to: now, games: periodGames,
+        standings: period.map(p => ({ name: p.name, paid: Math.round(p.paid), pts: p.pts, games: p.games, absent: p.absent })),
+      }]);
+      g.seasonStart = now;
+      updateGroup(g);
+      viewStats(group.id);
+    }, 'Nulstil');
 }

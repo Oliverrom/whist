@@ -2,11 +2,11 @@
 // Works both in the browser (globals) and in Node (module.exports) for testing.
 
 // row   = which row of the table the game is scored from.
-// trump = the clubs (kløver) trump option is offered (doubles the points).
+// trump = the clubs (klør) trump option is offered (doubles the points).
 const GAME_TYPES = [
-  { id: 'alm',     name: 'Alm.',             table: true, row: 'alm' },
-  { id: 'halve',   name: 'Halve',            table: true, row: 'vip1' },
-  { id: 'vip1',    name: '1 VIP',            table: true, row: 'vip1' },
+  { id: 'alm',     name: 'Alm.',             table: true, row: 'alm', trump: true },
+  { id: 'halve',   name: 'Halve',            table: true, row: 'vip1', trump: true },
+  { id: 'vip1',    name: '1 VIP',            table: true, row: 'vip1', trump: true },
   { id: 'vip2',    name: '2 VIP',            table: true, row: 'vip2', trump: true },
   { id: 'vip3',    name: '3 VIP',            table: true, row: 'vip3', trump: true },
   { id: 'sol',     name: 'Sol',              fixed: 4 },
@@ -27,8 +27,8 @@ const TABLE_BASE = {
 const TABLE_STEP = { alm: 1, vip1: 2, vip2: 3, vip3: 4 };
 // Red cells in the table: a loss never exceeds 50.
 const TABLE_MAX = 50;
-// Nobody can lose more than 50 points in one round (after ×2 kløver and ×3 alone).
-// Winnings have no limit.
+// The value per opponent is capped at 50 (after ×2 klør), so every round adds up to 0:
+// 2 vs 2 → each player wins/loses at most 50; 1 vs 3 → the lone player at most 150, the others at most 50 each.
 const MAX_LOSS = 50;
 
 const BIDS = [7, 8, 9, 10, 11, 12, 13];
@@ -51,12 +51,12 @@ function callerWon(round) {
   return gameType(round.type).table ? round.stik >= round.bid : !!round.won;
 }
 
-// Base value for the round (before 1v3 multiplication).
-// Clubs (kløver) as trump doubles the value of 2 VIP and 3 VIP games.
+// Value per opponent for the round (before ×3 for playing alone), max 50.
+// Clubs (klør) as trump doubles the value of Alm., Halve and all VIP games.
 function roundValue(round) {
   const g = gameType(round.type);
-  if (!g.table) return g.fixed;
-  return tableValue(round.type, round.bid, round.stik) * (g.trump && round.clubs ? 2 : 1);
+  const v = g.table ? tableValue(round.type, round.bid, round.stik) * (g.trump && round.clubs ? 2 : 1) : g.fixed;
+  return Math.min(v, MAX_LOSS);
 }
 
 // Points for every player in the game (nPlayers >= 4).
@@ -64,7 +64,7 @@ function roundValue(round) {
 // round.callers = indexes of the calling side (1 or 2 of the seated players).
 // 2 vs 2: each caller ±X, each opponent ∓X.
 // 1 vs 3: caller ±3X, each opponent ∓X.
-// A loss is capped at MAX_LOSS per player; winnings are not capped.
+// X is at most 50, so the round always sums to 0.
 function roundPoints(round, nPlayers = 4) {
   const x = roundValue(round);
   const sign = callerWon(round) ? 1 : -1;
@@ -74,7 +74,7 @@ function roundPoints(round, nPlayers = 4) {
   seated.forEach(i => {
     pts[i] = round.callers.includes(i) ? sign * x * (solo ? 3 : 1) : -sign * x;
   });
-  return pts.map(p => Math.max(p, -MAX_LOSS) + 0); // cap losses, avoid -0
+  return pts.map(p => p + 0); // avoid -0
 }
 
 if (typeof module !== 'undefined') {

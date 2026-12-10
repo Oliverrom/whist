@@ -9,7 +9,11 @@ const app = document.getElementById('app');
 function loadGames() {
   try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; }
 }
-function saveGames(games) { localStorage.setItem(STORE_KEY, JSON.stringify(games)); }
+function saveGames(games) {
+  const before = loadGames();
+  localStorage.setItem(STORE_KEY, JSON.stringify(games));
+  if (window.cloudSync) window.cloudSync.gamesChanged(before, games); // push changes to the cloud when logged in
+}
 function getGame(id) { return loadGames().find(g => g.id === id); }
 function updateGame(game) {
   const games = loadGames();
@@ -26,15 +30,24 @@ const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 function loadGroups() {
   try { return JSON.parse(localStorage.getItem(GROUP_KEY)) || []; } catch { return []; }
 }
-function saveGroups(groups) { localStorage.setItem(GROUP_KEY, JSON.stringify(groups)); }
+function saveGroups(groups) {
+  const before = loadGroups();
+  localStorage.setItem(GROUP_KEY, JSON.stringify(groups));
+  if (window.cloudSync) window.cloudSync.groupsChanged(before, groups);
+}
 function activeGroup() {
   const groups = loadGroups();
   return groups.find(g => g.id === localStorage.getItem(ACTIVE_KEY)) || groups[0];
 }
 function setActiveGroup(id) { localStorage.setItem(ACTIVE_KEY, id); }
+// Join code for a group, e.g. K7Q2MX (no easily confused letters/digits)
+function randomCode() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => abc[b % abc.length]).join('');
+}
 function newGroup(name) {
   const groups = loadGroups();
-  const g = { id: 'g' + Date.now().toString(36), name: name.trim() || 'Ny gruppe', members: [] };
+  const g = { id: 'g' + Date.now().toString(36), name: name.trim() || 'Ny gruppe', members: [], code: randomCode() };
   groups.push(g); saveGroups(groups);
   return g;
 }
@@ -56,10 +69,12 @@ function migrateGroups() {
   if (!groups.length) return;
   let changed = false;
   games.forEach(game => {
+    if (game.private) return; // own games stay without a group
     if (!game.groupId || !groups.some(x => x.id === game.groupId)) { game.groupId = groups[0].id; changed = true; }
     const grp = groups.find(x => x.id === game.groupId);
     game.players.forEach(p => { if (!grp.members.some(m => sameName(m, p))) grp.members.push(p.trim()); });
   });
+  groups.forEach(g => { if (!g.code) { g.code = randomCode(); } });
   saveGroups(groups);
   if (changed) saveGames(games);
   if (!groups.some(x => x.id === localStorage.getItem(ACTIVE_KEY))) setActiveGroup(groups[0].id);
@@ -258,7 +273,7 @@ function viewGame(id) {
     });
     cardsRow = archCardsRow(g, live);
   }
-  app.innerHTML = `<div class="split">
+  app.innerHTML = `${gameCodeBar(g)}<div class="split">
     <div class="col">
       ${table}
       <button class="primary" data-go="#round/${id}" ${ready ? '' : 'disabled'}>+ Ny runde</button>
@@ -366,7 +381,7 @@ function viewRound(id) {
     html += `<h2>${step()}. Hvor mange stik er meldt?</h2>
       <div class="chips cols7">${BIDS.map(b => chip('bid', b, d.bid === b, b)).join('')}</div>`;
     if (gt.trump) html += `<h2>Trumf</h2>
-      <div class="chips">${chip('clubs', 0, !d.clubs, 'Almindelig')}${chip('clubs', 1, d.clubs, '♣ Kløver (×2)')}</div>`;
+      <div class="chips">${chip('clubs', 0, !d.clubs, 'Almindelig')}${chip('clubs', 1, d.clubs, '♣ Klør (×2)')}</div>`;
   }
   const bidDone = seatedDone && gt && (!gt.table || d.bid);
   if (bidDone) {
@@ -466,6 +481,7 @@ function viewPodium(id) {
     <div class="pot card"><span>Samlet pulje</span><b>${kr(payments(g).reduce((a, b) => a + b, 0))}</b></div>
     ${scoreTable(g)}
     <button class="primary" data-go="#">Hjem</button>
+    ${g.groupId ? `<button data-go="#stats/${g.groupId}">🏆 Gruppens leaderboard</button>` : ''}
     ${g.finalScores ? `<button data-go="#result/${g.id}">Ret resultat</button>` : '<button id="reopen">Genåbn spil</button>'}
     <button class="danger" id="del">Slet spil</button>
   `;
@@ -494,18 +510,18 @@ function viewTable() {
     </table></div>
     <h2>Sol-spil</h2>
     ${GAME_TYPES.filter(t => !t.table).map(t => `<div class="card list-item"><div>${t.name}</div><b>${t.fixed}</b></div>`).join('')}
-    <p class="hint">1 mod 3: melderen får/betaler 3× taksten, de andre 1× hver. 2 mod 2: alle får/betaler 1×. Spillere der sidder over får 0. Kløver som trumf (2 VIP og 3 VIP): taksten fordobles. 1 VIP og Halve tælles efter samme række. Ingen kan tabe mere end 50 point i én runde – gevinster har intet loft. Betaling: alle betaler ${BUY_IN} kr i indskud, og har man minuspoint, betaler man dem oveni (fx −40 point = ${BUY_IN + 40} kr).</p>
+    <p class="hint">1 mod 3: melderen får/betaler 3× taksten, de andre 1× hver. 2 mod 2: alle får/betaler 1×. Spillere der sidder over får 0. Klør som trumf (Alm., Halve og alle VIP): taksten fordobles. 1 VIP og Halve tælles efter samme række. Taksten pr. modspiller er højst 50: i 2 mod 2 vinder/taber man højst 50, alene højst 150 (de tre andre højst 50 hver). Point i en runde giver altid 0 i alt. Betaling: alle betaler ${BUY_IN} kr i indskud, og har man minuspoint, betaler man dem oveni (fx −40 point = ${BUY_IN + 40} kr).</p>
     <button data-go="#">Tilbage</button>
   `;
 }
 
 // ---------- router ----------
-function route() {
+function route(keepScroll) {
   const [name, id] = location.hash.replace(/^#/, '').split('/');
   if (name !== 'round') draft = null;
   if (name !== 'new' && name !== 'result') newState = null;
   if (name !== 'result') resultState = null;
-  window.scrollTo(0, 0);
+  if (keepScroll !== true) window.scrollTo(0, 0);
   switch (name) {
     case 'new': return viewNew();
     case 'game': return viewGame(id);
@@ -513,9 +529,10 @@ function route() {
     case 'podium': return viewPodium(id);
     case 'result': return viewResult(id);
     case 'table': return viewTable();
-    case 'stats': return viewStats();
+    case 'stats': return viewStats(id);
     case 'group': return viewGroup(id);
-    case 'groups': return viewGroups();
+    case 'groups': return viewHome();
+    case 'login': return viewLogin();
     default: return viewHome();
   }
 }
@@ -523,16 +540,22 @@ app.addEventListener('click', e => {
   const del = e.target.closest('[data-del]');
   if (del) { // delete button on a game in the start-page lists
     const g = getGame(del.dataset.del);
-    if (g) askConfirm(`Slet spillet med ${g.players.join(', ')} permanent?`, () => { deleteGame(g.id); viewHome(); }, 'Slet');
+    if (g) askConfirm(`Slet spillet med ${g.players.join(', ')} permanent?`, () => { deleteGame(g.id); route(true); }, 'Slet');
     return;
   }
   const el = e.target.closest('[data-go]');
   if (el) go(el.dataset.go);
 });
-window.addEventListener('hashchange', route);
+window.addEventListener('hashchange', () => route());
+// Called by the cloud sync when other people change data: redraw, but never while someone is typing/entering a round.
+window.refreshView = () => {
+  const name = location.hash.replace(/^#/, '').split('/')[0];
+  if (['', 'game', 'podium', 'stats', 'groups', 'group'].includes(name) && !document.querySelector('.overlay, .event-overlay')) route(true);
+};
 // First time the app is opened on a device: start from the shared data in seed.json
 // (the group, its saved games and therefore the leaderboard). After that the data lives on the device.
 async function loadSeedIfEmpty() {
+  if (window.FIREBASE_CONFIG) return; // cloud version: data comes from the group you log in to
   if (localStorage.getItem(STORE_KEY) || localStorage.getItem(GROUP_KEY)) return;
   try {
     const res = await fetch('seed.json', { cache: 'no-store' });
@@ -543,4 +566,17 @@ async function loadSeedIfEmpty() {
     if (seed.activeGroup) setActiveGroup(seed.activeGroup);
   } catch { /* offline or no seed file: start empty */ }
 }
-loadSeedIfEmpty().then(() => { migrateGroups(); route(); });
+// When the scoring rules change, recalculate the points of every saved round from its inputs.
+const SCORING_VERSION = 2; // 2 = klør for all stik games, max 50 per opponent (rounds always sum to 0)
+function recalcIfRulesChanged() {
+  if (+localStorage.getItem('whist4.scoringVersion') >= SCORING_VERSION) return;
+  const games = loadGames();
+  let changed = false;
+  games.forEach(g => g.rounds.forEach(r => {
+    const p = roundPoints(r, g.players.length);
+    if (p.join() !== r.points.join()) { r.points = p; changed = true; }
+  }));
+  if (changed) saveGames(games);
+  localStorage.setItem('whist4.scoringVersion', SCORING_VERSION);
+}
+loadSeedIfEmpty().then(() => { migrateGroups(); recalcIfRulesChanged(); route(); });
