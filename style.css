@@ -699,4 +699,4 @@ button.link:not(:has(b)) { color: var(--gold-1); text-decoration: underline; tex
 .profile-avatar { width: 84px; height: 84px; font-size: 30px; margin: 6px auto 4px; box-shadow: 0 8px 18px rgba(0,0,0,.4); }
 
 /* account bar closer to the screen edges */
-.account-bar { margin-left: -6px; margin-right: -6px; }
+.account-bar { margin-left: 0; margin-right: 0; } /* flush with the buttons and cards below */
