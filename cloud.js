@@ -15,6 +15,7 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, getDocs, writeBatch,
+  getDocFromServer, getDocsFromServer,
   arrayUnion, arrayRemove,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
@@ -56,7 +57,13 @@ function start() {
     if (name) await updateProfile(r.user, { displayName: name });
   };
   cloud.resetPassword = email => sendPasswordResetEmail(auth, email);
-  cloud.logout = () => signOut(auth);
+  cloud.logout = async () => {
+    const shared = new Set(readLocal(GROUPS).filter(g => g.cloud).map(g => g.id));
+    await signOut(auth);
+    writeLocal(GROUPS, readLocal(GROUPS).filter(g => !shared.has(g.id)));
+    writeLocal(GAMES, readLocal(GAMES).filter(g => !shared.has(g.groupId)));
+    localStorage.removeItem('whist4.activeGroup');
+  };
   cloud.setName = async name => { await updateProfile(auth.currentUser, { displayName: name }); cloud.user = auth.currentUser; };
   getRedirectResult(auth).catch(() => {});
 
@@ -65,12 +72,20 @@ function start() {
     const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => abc[b % abc.length]).join('');
   };
-  async function createGroupInCloud(g) {
+  const creating = new Map(); // group id -> promise while it is being created
+  function createGroupInCloud(g) {
+    if (!creating.has(g.id)) {
+      cloudGroups.set(g.id, { ...g, createdBy: cloud.user.uid });
+      creating.set(g.id, createGroupDocs(g).finally(() => creating.delete(g.id)));
+    }
+    return creating.get(g.id);
+  }
+  async function createGroupDocs(g) {
     const uid = cloud.user.uid;
     const code = g.code || randomCode();
     await setDoc(doc(db, 'groups', g.id), clean({
       name: g.name, members: g.members || [], memberUids: [uid], code, createdBy: uid, createdAt: Date.now(),
-      seasonStart: g.seasonStart || 0, seasons: g.seasons || [],
+      seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {},
     }));
     await setDoc(doc(db, 'codes', code), { groupId: g.id });
     return code;
@@ -83,6 +98,14 @@ function start() {
     await updateDoc(doc(db, 'groups', gid), { memberUids: arrayUnion(cloud.user.uid), joinCode: code });
     localStorage.setItem('whist4.activeGroup', gid);
     return gid;
+  };
+  cloud.isCreator = gid => (cloudGroups.get(gid) || {}).createdBy === (cloud.user && cloud.user.uid);
+  // For checking: what the server (not this phone's cache) has for a group.
+  cloud.serverGroups = async () => (await getDocsFromServer(query(collection(db, 'groups'), where('memberUids', 'array-contains', cloud.user.uid)))).docs.map(d => ({ id: d.id, name: d.data().name }));
+  cloud.serverCheck = async gid => {
+    const g = await getDocFromServer(doc(db, 'groups', gid));
+    const games = await getDocsFromServer(collection(db, 'groups', gid, 'games'));
+    return { exists: g.exists(), group: g.exists() ? g.data() : null, games: games.docs.map(d => d.data()) };
   };
   cloud.leave = async gid => {
     await updateDoc(doc(db, 'groups', gid), { memberUids: arrayRemove(cloud.user.uid) });
@@ -116,11 +139,14 @@ function start() {
       after.forEach(g => {
         if (!isCloudGroup(g.id)) {
           createGroupInCloud(g).catch(e => fail('Kunne ikke oprette gruppen i skyen', e));
+        } else if (creating.has(g.id)) {
+          creating.get(g.id).then(() => updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {} })))
+            .catch(e => fail('Kunne ikke opdatere gruppen', e));
         } else {
           const o = old.get(g.id);
-          const fields = x => JSON.stringify([x.name, x.members, x.seasonStart || 0, x.seasons || []]);
+          const fields = x => JSON.stringify([x.name, x.members, x.memberSince || {}, x.seasonStart || 0, x.seasons || []]);
           if (!o || fields(o) !== fields(g)) {
-            updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, seasonStart: g.seasonStart || 0, seasons: g.seasons || [] }))
+            updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {}, seasonStart: g.seasonStart || 0, seasons: g.seasons || [] }))
               .catch(e => fail('Kunne ikke opdatere gruppen', e));
           }
         }
@@ -143,12 +169,14 @@ function start() {
   }
   function subscribeGroups(uid) {
     groupsUnsub = onSnapshot(query(collection(db, 'groups'), where('memberUids', 'array-contains', uid)), snap => {
-      cloudGroups = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      const fromServer = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      cloudGroups = new Map(fromServer);
       // groups that only exist locally (still being created) are kept until the cloud copy arrives
-      const pending = readLocal(GROUPS).filter(g => !cloudGroups.has(g.id) && !g.cloud);
-      writeLocal(GROUPS, [...cloudGroups.values()].map(g => ({
-        id: g.id, name: g.name, members: g.members || [], code: g.code, cloud: true,
-        seasonStart: g.seasonStart || 0, seasons: g.seasons || [],
+      creating.forEach((_, id) => { if (!cloudGroups.has(id)) cloudGroups.set(id, { id, createdBy: uid }); });
+      const pending = readLocal(GROUPS).filter(g => !snap.docs.some(d => d.id === g.id) && !g.cloud);
+      writeLocal(GROUPS, [...fromServer.values()].map(g => ({
+        id: g.id, name: g.name, members: g.members || [], code: g.code, cloud: true, createdBy: g.createdBy,
+        seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {},
       })).concat(pending));
       // listen to games of every group; drop groups we're no longer in
       cloudGroups.forEach((_, gid) => subscribeGames(gid));

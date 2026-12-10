@@ -62,7 +62,7 @@ function bindJoinForm() {
     const code = document.getElementById('joincode').value.trim();
     if (!code) return;
     joinBtn.disabled = true;
-    try { const gid = await cloud.join(code); go('#group/' + gid); }
+    try { const gid = await cloud.join(code); go('#claim/' + gid); }
     catch (e) { joinBtn.disabled = false; showMessage(e.message === 'Ukendt gruppekode' ? 'Den kode findes ikke. Tjek at den er skrevet rigtigt.' : 'Kunne ikke tilslutte: ' + (e.code || e.message)); }
   };
 }
@@ -282,9 +282,15 @@ function viewGroup(id) {
     <h2>Navn</h2>
     <div class="inline-form"><input type="text" id="rename" maxlength="30" value="${esc(grp.name)}"><button id="saverename">Omdøb</button></div>
 
-    <button class="danger" id="delgroup">Slet gruppe</button>
+    ${!isShared() || !grp.cloud || cloud.isCreator(grp.id)
+      ? '<button class="danger" id="delgroup">Slet gruppe</button>'
+      : '<button class="danger" id="leavegroup">Forlad gruppe</button>'}
     <button class="ghost" data-go="#">Tilbage</button>
   `;
+  const leave = document.getElementById('leavegroup');
+  if (leave) leave.onclick = () => askConfirm(`Forlad ${grp.name}? Gruppen og dens spil forsvinder fra din telefon, men bliver hos de andre.`, async () => {
+    try { await cloud.leave(grp.id); go('#'); } catch (e) { showMessage('Kunne ikke forlade gruppen: ' + (e.code || e.message)); }
+  }, 'Forlad');
   document.getElementById('playgroup').onclick = () => {
     newState = { kind: 'shared', groupId: grp.id, seats: grp.members.slice(0, MAX_PLAYERS), pick: null };
     location.hash = '#new'; // route() keeps newState on the new-game screen
@@ -304,7 +310,8 @@ function viewGroup(id) {
     const name = document.getElementById('rename').value.trim();
     if (name) { updateGroup({ ...grp, name }); viewGroup(id); }
   };
-  document.getElementById('delgroup').onclick = () => {
+  const del = document.getElementById('delgroup');
+  if (del) del.onclick = () => {
     const msg = games.length
       ? `Slet gruppen ${grp.name}? Dens ${games.length} spil slettes også og kan ikke gendannes.`
       : `Slet gruppen ${grp.name}?`;
@@ -526,5 +533,36 @@ function viewLogin() {
     const email = document.getElementById('lemail').value.trim();
     if (!email) return showMessage('Skriv din e-mail først.');
     cloud.resetPassword(email).then(() => showMessage('Vi har sendt en mail, så du kan vælge en ny adgangskode.')).catch(err);
+  };
+}
+
+// ---------- After joining: who are you? ----------
+// Tap your name if the group already has you as a player, or add yourself with your profile name.
+function viewClaim(gid) {
+  const grp = loadGroups().find(g => g.id === gid);
+  if (!grp) { // the group is still on its way from the cloud
+    app.innerHTML = '<div class="splash"><div class="splash-suits"><span>♠</span><span>♥</span><span>♦</span><span>♣</span></div></div>';
+    return;
+  }
+  const me = (cloud.user && (cloud.user.displayName || (cloud.user.email || '').split('@')[0])) || '';
+  const already = grp.members.some(m => sameName(m, me));
+  app.innerHTML = `
+    <h1>Velkommen!</h1>
+    <p class="sub">Du er nu med i <b>${esc(grp.name)}</b>. Hvem er du ved bordet?</p>
+    ${grp.members.length ? `<h2>Tryk på dit navn</h2>
+      <div class="member-chips">${grp.members.map(m => `<button data-claim="${esc(m)}" class="${sameName(m, me) ? 'on' : ''}">${esc(m)}</button>`).join('')}</div>` : ''}
+    ${me && !already ? `<button class="primary" id="addme">Tilføj mig som ${esc(me)}</button>` : ''}
+    <h2>Andet navn</h2>
+    <div class="inline-form"><input type="text" id="claimname" maxlength="20" placeholder="Dit navn ved bordet"><button id="claimadd">+ Tilføj</button></div>
+    <button class="ghost" data-go="#group/${grp.id}">Spring over</button>
+  `;
+  const done = () => go('#group/' + grp.id);
+  app.querySelectorAll('[data-claim]').forEach(b => b.onclick = done); // already a player: nothing to add
+  const addme = document.getElementById('addme');
+  if (addme) addme.onclick = () => { addMembers(grp.id, [me]); done(); };
+  document.getElementById('claimadd').onclick = () => {
+    const n = document.getElementById('claimname').value.trim();
+    if (!n) return;
+    addMembers(grp.id, [n]); done();
   };
 }

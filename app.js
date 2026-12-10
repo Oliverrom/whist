@@ -58,7 +58,12 @@ function addMembers(groupId, names) {
   const groups = loadGroups();
   const grp = groups.find(g => g.id === groupId);
   if (!grp) return;
-  names.forEach(n => { if (n.trim() && !grp.members.some(m => sameName(m, n))) grp.members.push(n.trim()); });
+  // memberSince: when a player was added – they're only charged for missed games after that
+  // (players without a date have always been there)
+  grp.memberSince = grp.memberSince || {};
+  names.forEach(n => {
+    if (n.trim() && !grp.members.some(m => sameName(m, n))) { grp.members.push(n.trim()); grp.memberSince[n.trim()] = Date.now(); }
+  });
   saveGroups(groups);
 }
 // First run with groups: put every existing game in "Min gruppe" and add their players as members.
@@ -70,8 +75,9 @@ function migrateGroups() {
   let changed = false;
   games.forEach(game => {
     if (game.private) return; // own games stay without a group
-    if (!game.groupId || !groups.some(x => x.id === game.groupId)) { game.groupId = groups[0].id; changed = true; }
+    if (!game.groupId || (!window.FIREBASE_CONFIG && !groups.some(x => x.id === game.groupId))) { game.groupId = groups[0].id; changed = true; }
     const grp = groups.find(x => x.id === game.groupId);
+    if (!grp) return;
     game.players.forEach(p => { if (!grp.members.some(m => sameName(m, p))) grp.members.push(p.trim()); });
   });
   groups.forEach(g => { if (!g.code) { g.code = randomCode(); } });
@@ -543,6 +549,7 @@ function route(keepScroll) {
     case 'login': return viewLogin();
     case 'join': return viewJoin();
     case 'profile': return viewProfile();
+    case 'claim': return viewClaim(id);
     default: return viewHome();
   }
 }
@@ -560,7 +567,7 @@ window.addEventListener('hashchange', () => route());
 // Called by the cloud sync when other people change data: redraw, but never while someone is typing/entering a round.
 window.refreshView = () => {
   const name = location.hash.replace(/^#/, '').split('/')[0];
-  if (['', 'game', 'podium', 'stats', 'groups', 'group'].includes(name) && !document.querySelector('.overlay, .event-overlay')) route(true);
+  if (['', 'game', 'podium', 'stats', 'groups', 'group', 'claim', 'profile'].includes(name) && !document.querySelector('.overlay, .event-overlay')) route(true);
 };
 // First time the app is opened on a device: start from the shared data in seed.json
 // (the group, its saved games and therefore the leaderboard). After that the data lives on the device.

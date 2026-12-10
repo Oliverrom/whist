@@ -208,7 +208,9 @@ function allStats(group) {
     if (g.finalScores) g.players.forEach((p, i) => { get(p).pts += g.finalScores[i]; }); // entered result: points only
     if (!g.endedAt || (!g.rounds.length && !g.finalScores)) return;
     ranking(g).filter(x => x.place === 1).forEach(x => get(x.name).gameWins++);
-    const absentees = group.members.filter(m => !g.players.some(p => sameName(p, m)));
+    // members who weren't in this game – but only if they were in the group when it was played
+    const since = m => (group.memberSince || {})[m] || 0;
+    const absentees = group.members.filter(m => !g.players.some(p => sameName(p, m)) && since(m) <= g.createdAt);
     g.players.forEach(p => get(p).finished++);
     absentees.forEach(m => get(m).allAbsent++);
     if (g.createdAt < since) return; // before the last reset: counts in stats, not in the money
