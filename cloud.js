@@ -57,6 +57,7 @@ function start() {
   };
   cloud.resetPassword = email => sendPasswordResetEmail(auth, email);
   cloud.logout = () => signOut(auth);
+  cloud.setName = async name => { await updateProfile(auth.currentUser, { displayName: name }); cloud.user = auth.currentUser; };
   getRedirectResult(auth).catch(() => {});
 
   // ---------- groups ----------

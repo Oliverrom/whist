@@ -1,4 +1,11 @@
-// Paste the firebaseConfig from the Firebase console here (Project settings → Your apps → Web app).
-// While this is null the app runs locally on each device only (no login, no sharing).
+// Firebase project for the shared (cloud) version of the app.
 // These values are not secret – access is controlled by the security rules in firestore.rules.
-window.FIREBASE_CONFIG = null;
+// Set this to null to run the app locally on each device only (no login, no sharing).
+window.FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyByUWCm4v2WPI-i-rjsFg_26fS8arpeAF8',
+  authDomain: 'whist-d95ac.firebaseapp.com',
+  projectId: 'whist-d95ac',
+  storageBucket: 'whist-d95ac.firebasestorage.app',
+  messagingSenderId: '170143926105',
+  appId: '1:170143926105:web:4a739afa4048a99a1bee48',
+};

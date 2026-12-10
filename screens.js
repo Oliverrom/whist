@@ -17,20 +17,35 @@ function viewHome() {
     ${logoSvg()}
     <div class="brand">Whist</div>
     <div class="brand-suits"><span>♠</span><span>♥</span><span>♦</span><span>♣</span></div>
-    <button class="primary" data-go="#new">Nyt spil</button>
+    <div class="row home-actions">
+      <button class="primary" data-go="#new">Nyt spil</button>
+      ${isShared() ? '<button data-go="#join">Tilslut spil</button>' : ''}
+    </div>
     ${ongoing.length ? `<h2>Igangværende spil</h2>${ongoing.map(g => gameItem(g, label(g))).join('')}` : ''}
 
     <h2>Dine grupper</h2>
     ${groups.map(g => `<div class="card list-item group-item" data-go="#group/${g.id}">
         <div class="item-main"><b>${esc(g.name)}</b><small>${g.members.length} spillere · ${groupGames(g.id).length} spil${groupStatus(g) ? ' · ' + groupStatus(g) : ''}</small></div>
         <span class="gi-arrow">›</span>
-      </div>`).join('') || '<p class="hint">Ingen grupper endnu. Start et delt spil, eller tilslut dig en gruppe med en kode.</p>'}
-    ${joinForm()}
-
-    <h2>Mine egne spil</h2>
-    ${own.length ? own.map(g => gameItem(g)).join('') : '<p class="hint">Spil du laver som "Mit eget spil" – kun på denne telefon og ikke delt.</p>'}
+      </div>`).join('') || '<p class="hint">Ingen grupper endnu.</p>'}
+    ${own.length ? `<h2>Mine egne spil</h2>${own.map(g => gameItem(g)).join('')}` : ''}
     <div class="bottom-bar"><button data-go="#table">Takstoversigt</button></div>
   `;
+}
+
+// ---------- Tilslut spil (join a shared game/group with its code) ----------
+function viewJoin() {
+  if (!isShared()) return go('#');
+  app.innerHTML = `
+    <h1>Tilslut spil</h1>
+    <p class="sub">Skriv koden, du har fået af gruppen.</p>
+    <input type="text" id="joincode" class="code-input" maxlength="12" placeholder="Fx K7Q2MX" autocapitalize="characters" autocomplete="off">
+    <button class="primary" id="joinbtn">Tilslut</button>
+    <button class="ghost" data-go="#">Tilbage</button>
+  `;
+  const input = document.getElementById('joincode');
+  input.focus();
+  input.onkeydown = e => { if (e.key === 'Enter') document.getElementById('joinbtn').click(); };
   bindJoinForm();
 }
 
@@ -130,7 +145,6 @@ function viewNew() {
       <h2>Ny gruppe</h2>
       <div class="inline-form"><input type="text" id="newgroup" maxlength="30" placeholder="Navn, fx Herreklubben"><button id="addgroup">+ Opret</button></div>
       <p class="hint">En ny gruppe får automatisk en kode, som andre kan bruge til at joine.</p>
-      ${joinForm()}
       <button class="ghost" id="backkind">Tilbage</button>
     `;
     app.querySelectorAll('[data-pickgroup]').forEach(el => el.onclick = () => {
@@ -148,7 +162,6 @@ function viewNew() {
       showMessage(`Gruppen "${g.name}" er oprettet med koden ${g.code}. Tilføj spillerne nedenfor – koden kan deles fra spillet.`);
     };
     document.getElementById('backkind').onclick = () => { st.kind = null; viewNew(); };
-    bindJoinForm();
     return;
   }
 
@@ -426,14 +439,52 @@ function accountBar() {
   if (!cloud.ready) return '<div class="account-bar"><span class="acc-status">Forbinder…</span></div>';
   if (!cloud.user) return '<div class="account-bar"><button class="acc-btn" data-go="#login">Log ind · del med gruppen</button></div>';
   const name = cloud.user.displayName || cloud.user.email || 'Logget ind';
-  return `<div class="account-bar"><span class="acc-status">☁ ${esc(name)}</span><button class="acc-btn" id="logout">Log ud</button></div>`;
+  return `<div class="account-bar">
+    <button class="acc-profile" data-go="#profile"><span class="acc-avatar">${esc(initials(name))}</span><span class="acc-name">${esc(name)}</span></button>
+    <button class="acc-btn" id="logout">Log ud</button>
+  </div>`;
+}
+const initials = n => n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
+
+// ---------- Profile ----------
+function viewProfile() {
+  if (!window.cloud || !cloud.user) return go('#');
+  const u = cloud.user;
+  const name = u.displayName || '';
+  const groups = loadGroups().filter(g => g.cloud);
+  const google = (u.providerData || []).some(p => p.providerId === 'google.com');
+  app.innerHTML = `
+    <div class="profile-head">
+      <span class="profile-avatar">${esc(initials(name || u.email || '?'))}</span>
+      <h1>${esc(name || 'Din profil')}</h1>
+      <p class="sub">${esc(u.email || '')}${google ? ' · logget ind med Google' : ''}</p>
+    </div>
+
+    <h2>Dit navn</h2>
+    <div class="inline-form"><input type="text" id="pname" maxlength="30" value="${esc(name)}" placeholder="Dit navn"><button id="savepname">Gem</button></div>
+
+    <h2>Dine grupper</h2>
+    ${groups.map(g => `<div class="card list-item group-item" data-go="#group/${g.id}">
+        <div class="item-main"><b>${esc(g.name)}</b><small>${g.members.length} spillere · ${groupGames(g.id).length} spil · kode ${esc(g.code || '')}</small></div>
+        <span class="gi-arrow">›</span>
+      </div>`).join('') || '<p class="hint">Du er ikke med i nogen delte grupper endnu.</p>'}
+
+    <button class="danger" id="logout">Log ud</button>
+    <button class="ghost" data-go="#">Tilbage</button>
+  `;
+  document.getElementById('savepname').onclick = async () => {
+    const n = document.getElementById('pname').value.trim();
+    if (!n) return showMessage('Skriv et navn.');
+    try { await cloud.setName(n); viewProfile(); showMessage('Dit navn er gemt.'); }
+    catch (e) { showMessage('Kunne ikke gemme navnet: ' + (e.code || e.message)); }
+  };
 }
 document.addEventListener('click', e => {
   if (e.target.id === 'logout') askConfirm('Log ud? Dine grupper bliver i skyen.', () => cloud.logout(), 'Log ud');
 });
 window.onCloudAuth = user => {
-  if (user && location.hash === '#login') go('#');
-  else if (!location.hash || location.hash === '#') viewHome();
+  if (!user) { if (location.hash !== '#login') go('#login'); else viewLogin(); return; }
+  if (location.hash === '#login') go('#'); else route(true);
 };
 
 let loginMode = 'login';
@@ -451,9 +502,10 @@ function viewLogin() {
     <input type="text" id="lemail" placeholder="E-mail" autocomplete="email" inputmode="email">
     <input type="password" id="lpw" placeholder="Adgangskode (mindst 6 tegn)" autocomplete="${signup ? 'new-password' : 'current-password'}" class="pw">
     <button id="lsubmit">${signup ? 'Opret konto' : 'Log ind'}</button>
-    <button class="ghost" id="lswitch">${signup ? 'Har du en konto? Log ind' : 'Ny her? Opret en konto'}</button>
-    ${signup ? '' : '<button class="ghost" id="lreset">Glemt adgangskode?</button>'}
-    <button class="ghost" data-go="#">Tilbage</button>
+    <div class="login-links">
+      <button class="link" id="lswitch">${signup ? 'Log ind' : 'Opret en konto'}</button>
+      ${signup ? '' : '<span class="sep" aria-hidden="true"><i>♠</i><i>♥</i><i>♦</i><i>♣</i></span><button class="link" id="lreset">Glemt adgangskode?</button>'}
+    </div>
   `;
   const err = e => showMessage({
     'auth/invalid-credential': 'Forkert e-mail eller adgangskode.',

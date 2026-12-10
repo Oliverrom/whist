@@ -518,6 +518,14 @@ function viewTable() {
 // ---------- router ----------
 function route(keepScroll) {
   const [name, id] = location.hash.replace(/^#/, '').split('/');
+  // Cloud version: you log in first. Until the login state is known, show a short "connecting" screen.
+  if (window.FIREBASE_CONFIG) {
+    if (!window.cloud || !cloud.ready) {
+      app.innerHTML = '<div class="splash" aria-label="Indlæser"><div class="splash-suits"><span>♠</span><span>♥</span><span>♦</span><span>♣</span></div></div>';
+      return;
+    }
+    if (!cloud.user) return viewLogin();
+  }
   if (name !== 'round') draft = null;
   if (name !== 'new' && name !== 'result') newState = null;
   if (name !== 'result') resultState = null;
@@ -533,6 +541,8 @@ function route(keepScroll) {
     case 'group': return viewGroup(id);
     case 'groups': return viewHome();
     case 'login': return viewLogin();
+    case 'join': return viewJoin();
+    case 'profile': return viewProfile();
     default: return viewHome();
   }
 }
