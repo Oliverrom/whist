@@ -22,12 +22,12 @@ function seatFx(s) {
   if (!s) return '';
   const L = s.level;
   if (s.kind === 'hot') {
-    const embers = particles([0, 4, 8, 12][L], 'ember', 10, (i, r) =>
+    const embers = particles([0, 3, 5, 7][L], 'ember', 10, (i, r) =>
       `--x:${(15 + r(1) * 70).toFixed(0)}%;--d:${(1.6 + r(2) * 1.4).toFixed(2)}s;--dl:-${(r(3) * 2.5).toFixed(2)}s;--dx:${((r(4) - 0.5) * 30).toFixed(0)}px`);
     // flames sit BEHIND the person and lick outwards from the silhouette, so the person stays visible.
     // level 2: a few on the shoulders; level 3: a full ring.
-    const flames = L >= 2 ? particles(L === 2 ? 6 : 22, 'flame', 30, (i, r) => {
-      const n = L === 2 ? 6 : 22;
+    const flames = L >= 2 ? particles(L === 2 ? 6 : 16, 'flame', 30, (i, r) => {
+      const n = L === 2 ? 6 : 16;
       const deg = L === 2 ? (i % 2 ? 60 + (i >> 1) * 22 : -60 - (i >> 1) * 22) + (r(1) - 0.5) * 10 : (i / n) * 360 + (r(1) - 0.5) * 12;
       return `--a:${deg.toFixed(0)}deg;--s:${(L === 2 ? 0.6 + r(4) * 0.4 : (i % 2 ? 0.55 : 0.95) + r(4) * 0.55).toFixed(2)};--d:${(0.45 + r(2) * 0.4).toFixed(2)}s;--dl:-${(r(3) * 0.8).toFixed(2)}s`;
     }) : '';
@@ -37,7 +37,7 @@ function seatFx(s) {
     return `<div class="fx hot lv${L}"><div class="heat-glow"></div><div class="heat-haze"></div>${flames}${embers}${sparks}</div>`;
   }
   const breath = particles(2, 'breath', 80, (i, r) => `--dl:-${(i * 1.6 + r(1)).toFixed(2)}s`);
-  const snow = L >= 2 ? particles(L === 2 ? 9 : 14, 'flake', 90, (i, r) =>
+  const snow = L >= 2 ? particles(L === 2 ? 7 : 10, 'flake', 90, (i, r) =>
     `--x:${(r(1) * 100).toFixed(0)}%;--d:${(2.4 + r(2) * 2).toFixed(2)}s;--dl:-${(r(3) * 4).toFixed(2)}s;--s:${(0.55 + r(4) * 0.6).toFixed(2)};--dx:${((r(5) - 0.5) * 16).toFixed(0)}px`) : '';
   const block = L === 3 ? `<div class="ice-block"><span class="shine"></span><span class="shine s2"></span><svg viewBox="0 0 100 100" class="cracks"><path d="M2 14 L12 18 L10 26 M98 80 L88 84 L90 92 M84 2 L80 12 L88 14" /></svg></div>` : '';
   return `<div class="fx cold lv${L}"><div class="chill"></div>${block}${breath}${snow}</div>`;
