@@ -464,3 +464,4 @@
 .ice-block .shine { opacity: .6; }
 .ice-block .cracks path { stroke: rgba(255,255,255,.5); }
 .avatar-seat.cold3 .person .avatar-svg { filter: saturate(.4) brightness(1.1) drop-shadow(0 0 4px rgba(160,210,255,.7)); }
+.ice-block { inset: 16%; border-radius: 22%; }
