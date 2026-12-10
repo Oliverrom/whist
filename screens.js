@@ -62,7 +62,7 @@ function bindJoinForm() {
     const code = document.getElementById('joincode').value.trim();
     if (!code) return;
     joinBtn.disabled = true;
-    try { const gid = await cloud.join(code); go('#claim/' + gid); }
+    try { const gid = await withLoading(cloud.join(code)); go('#claim/' + gid); }
     catch (e) { joinBtn.disabled = false; showMessage(e.message === 'Ukendt gruppekode' ? 'Den kode findes ikke. Tjek at den er skrevet rigtigt.' : 'Kunne ikke tilslutte: ' + (e.code || e.message)); }
   };
 }
@@ -289,7 +289,7 @@ function viewGroup(id) {
   `;
   const leave = document.getElementById('leavegroup');
   if (leave) leave.onclick = () => askConfirm(`Forlad ${grp.name}? Gruppen og dens spil forsvinder fra din telefon, men bliver hos de andre.`, async () => {
-    try { await cloud.leave(grp.id); go('#'); } catch (e) { showMessage('Kunne ikke forlade gruppen: ' + (e.code || e.message)); }
+    try { await withLoading(cloud.leave(grp.id)); go('#'); } catch (e) { showMessage('Kunne ikke forlade gruppen: ' + (e.code || e.message)); }
   }, 'Forlad');
   document.getElementById('playgroup').onclick = () => {
     newState = { kind: 'shared', groupId: grp.id, seats: grp.members.slice(0, MAX_PLAYERS), pick: null };
@@ -453,41 +453,86 @@ function accountBar() {
 }
 const initials = n => n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
 
-// ---------- Profile ----------
+// ---------- Profile: your own stats across all games ----------
 function viewProfile() {
   if (!window.cloud || !cloud.user) return go('#');
   const u = cloud.user;
   const name = u.displayName || '';
-  const groups = loadGroups().filter(g => g.cloud);
   const google = (u.providerData || []).some(p => p.providerId === 'google.com');
+  const { me, arch, perGroup, groups } = myStats(u.uid, name);
+  const shared = groups.filter(g => g.cloud);
+  const hot = streakInfo(me.hot);
   app.innerHTML = `
     <div class="profile-head">
       <span class="profile-avatar">${esc(initials(name || u.email || '?'))}</span>
       <h1>${esc(name || 'Din profil')}</h1>
-      <p class="sub">${esc(u.email || '')}${google ? ' · logget ind med Google' : ''}</p>
+      <p class="sub">${esc(u.email || '')}${google ? ' · Google' : ''}</p>
     </div>
+
+    <h2>Dine tal</h2>
+    ${me.games ? `
+      <div class="kpis">
+        <div class="kpi"><b>${me.finished}</b><span>spil</span></div>
+        <div class="kpi"><b>${me.gameWins}</b><span>vundet</span></div>
+        <div class="kpi"><b class="${cls(me.pts)}">${fmt(me.pts)}</b><span>point</span></div>
+        <div class="kpi"><b>${Math.round(me.paid)}</b><span>kr betalt</span></div>
+      </div>
+      <div class="pcard">
+        <div class="pcard-arch">${arch.length ? arch.map(x => `<span class="arch-chip">${x.emoji} ${x.name}</span>`).join('') : '<span class="arch-chip none">Ingen arketype endnu</span>'}</div>
+        <div class="pcard-stats">
+          <div><b>${me.shared}</b><span>delte spil</span></div>
+          <div><b>${me.own}</b><span>egne spil</span></div>
+          <div><b>${me.rounds}</b><span>runder</span></div>
+          <div><b>${me.rounds ? pct(me.roundWins, me.rounds) + '%' : '–'}</b><span>runder vundet</span></div>
+          <div><b>${me.calls}</b><span>meldinger</span></div>
+          <div><b>${me.calls ? pct(me.callWins, me.calls) + '%' : '–'}</b><span>meldinger vundet</span></div>
+          <div><b>${me.bidCount ? dec(avgBid(me)) : '–'}</b><span>stik i snit</span></div>
+          <div><b>${me.solo}</b><span>alene</span></div>
+          <div><b>${me.hot}${hot ? ' ' + hot.icon.slice(0, 2) : ''}</b><span>bedste stime</span></div>
+          <div><b>${fmt(me.best)}</b><span>største gevinst</span></div>
+        </div>
+      </div>
+      <p class="hint">Alle dine spil – både i grupperne og dine egne. Kr betalt er fra afsluttede spil i grupperne. Arketyperne sammenligner din stil med dem, du har spillet med.</p>`
+    : '<p class="hint">Når du har spillet, dukker dine tal op her. Vælg nedenfor, hvem du er i dine grupper.</p>'}
+
+    <h2>Dine grupper</h2>
+    ${shared.map(g => {
+      const mine = (g.claims || {})[u.uid] || '';
+      const pg = perGroup.get(g.id);
+      return `<div class="card my-group">
+        <div class="list-item" data-go="#group/${g.id}">
+          <div class="item-main"><b>${esc(g.name)}</b><small>${pg ? `${pg.games} spil · ${fmt(pg.pts)} point · ${kr(pg.paid)} betalt` : `${groupGames(g.id).length} spil · kode ${esc(g.code || '')}`}</small></div>
+          <span class="gi-arrow">›</span>
+        </div>
+        <label class="claim-row">Du er
+          <select data-claimgroup="${g.id}">
+            <option value="">– vælg dig selv –</option>
+            ${g.members.map(m => `<option ${sameName(m, mine) ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+          </select>
+        </label>
+      </div>`;
+    }).join('') || '<p class="hint">Du er ikke med i nogen delte grupper endnu.</p>'}
 
     <h2>Dit navn</h2>
     <div class="inline-form"><input type="text" id="pname" maxlength="30" value="${esc(name)}" placeholder="Dit navn"><button id="savepname">Gem</button></div>
-
-    <h2>Dine grupper</h2>
-    ${groups.map(g => `<div class="card list-item group-item" data-go="#group/${g.id}">
-        <div class="item-main"><b>${esc(g.name)}</b><small>${g.members.length} spillere · ${groupGames(g.id).length} spil · kode ${esc(g.code || '')}</small></div>
-        <span class="gi-arrow">›</span>
-      </div>`).join('') || '<p class="hint">Du er ikke med i nogen delte grupper endnu.</p>'}
+    <p class="hint">Bruges også til at finde dig i dine egne spil.</p>
 
     <button class="danger" id="logout">Log ud</button>
     <button class="ghost" data-go="#">Tilbage</button>
   `;
+  app.querySelectorAll('[data-claimgroup]').forEach(sel => sel.onchange = () => {
+    if (sel.value) setClaim(sel.dataset.claimgroup, sel.value);
+    viewProfile();
+  });
   document.getElementById('savepname').onclick = async () => {
     const n = document.getElementById('pname').value.trim();
     if (!n) return showMessage('Skriv et navn.');
-    try { await cloud.setName(n); viewProfile(); showMessage('Dit navn er gemt.'); }
+    try { await withLoading(cloud.setName(n)); viewProfile(); showMessage('Dit navn er gemt.'); }
     catch (e) { showMessage('Kunne ikke gemme navnet: ' + (e.code || e.message)); }
   };
 }
 document.addEventListener('click', e => {
-  if (e.target.id === 'logout') askConfirm('Log ud? Dine grupper bliver i skyen.', () => cloud.logout(), 'Log ud');
+  if (e.target.id === 'logout') askConfirm('Log ud? Dine grupper bliver i skyen.', () => withLoading(cloud.logout()), 'Log ud');
 });
 window.onCloudAuth = user => {
   if (!user) { if (location.hash !== '#login') go('#login'); else viewLogin(); return; }
@@ -521,18 +566,18 @@ function viewLogin() {
     'auth/weak-password': 'Adgangskoden skal være mindst 6 tegn.',
     'auth/unauthorized-domain': 'Denne adresse er ikke godkendt i Firebase (Authorized domains).',
   }[e.code] || 'Det gik ikke: ' + (e.code || e.message));
-  document.getElementById('google').onclick = () => cloud.loginGoogle().catch(err);
+  document.getElementById('google').onclick = () => withLoading(cloud.loginGoogle()).catch(err);
   document.getElementById('lsubmit').onclick = () => {
     const email = document.getElementById('lemail').value.trim(), pw = document.getElementById('lpw').value;
     const p = signup ? cloud.signupEmail((document.getElementById('lname') || {}).value || '', email, pw) : cloud.loginEmail(email, pw);
-    p.catch(err);
+    withLoading(p).catch(err);
   };
   document.getElementById('lswitch').onclick = () => { loginMode = signup ? 'login' : 'signup'; viewLogin(); };
   const reset = document.getElementById('lreset');
   if (reset) reset.onclick = () => {
     const email = document.getElementById('lemail').value.trim();
     if (!email) return showMessage('Skriv din e-mail først.');
-    cloud.resetPassword(email).then(() => showMessage('Vi har sendt en mail, så du kan vælge en ny adgangskode.')).catch(err);
+    withLoading(cloud.resetPassword(email)).then(() => showMessage('Vi har sendt en mail, så du kan vælge en ny adgangskode.')).catch(err);
   };
 }
 
@@ -557,12 +602,12 @@ function viewClaim(gid) {
     <button class="ghost" data-go="#group/${grp.id}">Spring over</button>
   `;
   const done = () => go('#group/' + grp.id);
-  app.querySelectorAll('[data-claim]').forEach(b => b.onclick = done); // already a player: nothing to add
+  app.querySelectorAll('[data-claim]').forEach(b => b.onclick = () => { setClaim(grp.id, b.dataset.claim); done(); });
   const addme = document.getElementById('addme');
-  if (addme) addme.onclick = () => { addMembers(grp.id, [me]); done(); };
+  if (addme) addme.onclick = () => { addMembers(grp.id, [me]); setClaim(grp.id, me); done(); };
   document.getElementById('claimadd').onclick = () => {
     const n = document.getElementById('claimname').value.trim();
     if (!n) return;
-    addMembers(grp.id, [n]); done();
+    addMembers(grp.id, [n]); setClaim(grp.id, n); done();
   };
 }

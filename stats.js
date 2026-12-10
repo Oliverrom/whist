@@ -10,11 +10,19 @@ const dec = x => x.toFixed(1).replace('.', ',');
 // Each archetype goes to the one player who leads its metric (ties are broken by `tie`; a remaining tie gives nobody).
 // value: the number compared, ok: who qualifies, low: lowest value wins.
 const avgBid = s => s.bidSum / s.bidCount;
+// How unpredictable someone's bidding is: spread of their bids (standard deviation, in stik)
+// plus a bit for every different kind of game they've called.
+const bidSpread = s => (s.bidCount ? Math.sqrt(Math.max(0, s.bidSq / s.bidCount - (s.bidSum / s.bidCount) ** 2)) : 0);
+const wildness = s => bidSpread(s) + 0.35 * (s.typeCount || 0);
 const ARCHETYPES = [
   { id: 'high', emoji: '🎩', name: 'Storspilleren', desc: 'Melder flest stik i snit',
     value: avgBid, ok: s => s.bidCount >= 2, tie: s => s.callWins },
-  { id: 'joker', emoji: '🃏', name: 'Jokeren', desc: 'Melder lavt, men ender med mange stik',
+  { id: 'joker', emoji: '🃏', name: 'Jokeren', desc: 'Den uforudsigelige – melder vildt forskelligt og skifter spil hele tiden',
+    value: wildness, ok: s => s.bidCount >= 3, tie: s => s.typeCount },
+  { id: 'sly', emoji: '🧐', name: 'Den Snu', desc: 'Melder lavt, men ender med mange stik',
     value: s => s.over, ok: s => s.over >= 2, tie: s => s.over / s.bidCount },
+  { id: 'comeback', emoji: '👑', name: 'Comeback-kongen', desc: 'Ligger sidst undervejs, men ender i plus',
+    value: s => s.comebacks, ok: s => s.comebacks >= 1, tie: s => s.pts },
   { id: 'gambler', emoji: '🎲', name: 'Gambleren', desc: 'Går oftest alene 1 mod 3',
     value: s => s.solo, ok: s => s.solo >= 2, tie: s => s.soloWins },
   { id: 'clown', emoji: '🤡', name: 'Klovnen', desc: 'Taber flest af sine egne meldinger',
@@ -51,13 +59,16 @@ function emptyStats(name) {
     calls: 0, callWins: 0, lostCalls: 0, bidSum: 0, bidCount: 0, exact: 0, over: 0, solo: 0, soloWins: 0,
     partner: 0, partnerWins: 0, defRounds: 0, defWins: 0, bigBreaks: 0,
     best: 0, worst: 0, hot: 0, cold: 0,
+    bidSq: 0, typeCount: 0, types: {}, comebacks: 0,
   };
 }
 
 // Adds one game's rounds into stats. keyOf(i) -> the stats object for player i.
 function addGame(g, statOf) {
   const run = g.players.map(() => 0); // streaks reset per game
-  g.rounds.forEach(r => {
+  const total = g.players.map(() => 0); // running score, to spot comebacks
+  const wasLast = g.players.map(() => false);
+  g.rounds.forEach((r, k) => {
     const gt = gameType(r.type);
     const won = callerWon(r);
     const big = !gt.table || r.type !== 'alm' || r.bid >= 10;
@@ -72,17 +83,24 @@ function addGame(g, statOf) {
       s.cold = Math.max(s.cold, -run[i]);
       s.best = Math.max(s.best, p);
       s.worst = Math.min(s.worst, p);
+      total[i] += p;
     });
+    // from the 3rd round on: who is alone at the bottom (and below zero)?
+    if (k >= 2) {
+      const low = Math.min(...total);
+      if (low < 0 && total.filter(x => x === low).length === 1) wasLast[total.indexOf(low)] = true;
+    }
     bidders.forEach(i => {
       const s = statOf(i);
       s.calls++;
       if (won) s.callWins++; else s.lostCalls++;
       if (gt.table) {
-        s.bidSum += r.bid; s.bidCount++;
+        s.bidSum += r.bid; s.bidCount++; s.bidSq += r.bid * r.bid;
         if (r.stik === r.bid) s.exact++;
         if (r.stik > r.bid) s.over += r.stik - r.bid; // extra stik over the bid
       }
       if (r.callers.length === 1) { s.solo++; if (won) s.soloWins++; }
+      if (!s.types[r.type]) { s.types[r.type] = true; s.typeCount++; }
     });
     partners.forEach(i => { const s = statOf(i); s.partner++; if (won) s.partnerWins++; });
     defenders.forEach(i => {
@@ -91,6 +109,8 @@ function addGame(g, statOf) {
       if (!won) { s.defWins++; if (big) s.bigBreaks++; }
     });
   });
+  // comeback: was last at some point, but ends the game (or stands now) in plus
+  g.players.forEach((_, i) => { if (wasLast[i] && total[i] > 0) statOf(i).comebacks++; });
   return run; // current streak per player at the end of the game
 }
 
@@ -129,7 +149,9 @@ function assignArchetypes(statsList) {
 const div = (a, b) => (b ? a / b : 0);
 const STYLE = {
   high:    { rate: s => div(s.bidSum, s.bidCount),     min: s => s.bidCount >= 2 },
-  joker:   { rate: s => div(s.over, s.bidCount),       min: s => s.bidCount >= 2 && s.over >= 1 },
+  joker:   { rate: wildness,                            min: s => s.bidCount >= 3 },
+  sly:     { rate: s => div(s.over, s.bidCount),       min: s => s.bidCount >= 2 && s.over >= 1 },
+  comeback:{ rate: s => div(s.comebacks, s.games),     min: s => s.games >= 2 && s.comebacks >= 1 },
   gambler: { rate: s => div(s.solo, s.calls),          min: s => s.calls >= 2 && s.solo >= 1 },
   clown:   { rate: s => div(s.lostCalls, s.calls),     min: s => s.calls >= 2 && s.lostCalls >= 1 },
   lucky:   { rate: s => div(s.exact, s.bidCount),      min: s => s.bidCount >= 2 && s.exact >= 1 },
@@ -162,13 +184,14 @@ function styleArchetypes(players, max = 3) {
   return out;
 }
 
-// Streak shown on a seat: 3-4 in a row = level 1, 5-6 = level 2, 7+ = level 3.
+// Streak shown on a seat. In a row: 2 = level 1, 3-4 = level 2, 5+ = level 3.
+// Hot: warm → a little fire → burning.  Cold: cold → snow → ice block.
 function streakInfo(n) {
   const a = Math.abs(n);
-  if (a < 3) return null;
-  const level = a >= 7 ? 3 : a >= 5 ? 2 : 1;
-  if (n > 0) return { kind: 'hot', level, n: a, icon: '🔥'.repeat(level) };
-  return { kind: 'cold', level, n: a, icon: ['❄️', '❄️❄️', '🥶'][level - 1] };
+  if (a < 2) return null;
+  const level = a >= 5 ? 3 : a >= 3 ? 2 : 1;
+  if (n > 0) return { kind: 'hot', level, n: a, icon: ['♨️', '🔥', '🔥🔥'][level - 1] };
+  return { kind: 'cold', level, n: a, icon: ['🥶', '🌨️', '🧊'][level - 1] };
 }
 
 // ---------- Live info for one game (seats on the game screen) ----------
@@ -322,4 +345,53 @@ function viewStats(id) {
       updateGroup(g);
       viewStats(group.id);
     }, 'Nulstil');
+}
+
+// ---------- Personal stats (profile) ----------
+// Which player am I in a game?
+//  - group game: the name I picked for that group ("Hvem er du?" / profile), stored in group.claims[uid]
+//  - own game: a player whose name matches my profile name or one of my group names
+function myIndexIn(g, groups, uid, aliases) {
+  if (g.private) return g.players.findIndex(p => aliases.some(a => sameName(a, p)));
+  const grp = groups.find(x => x.id === g.groupId);
+  const me = grp && grp.claims && grp.claims[uid];
+  return me ? g.players.findIndex(p => sameName(p, me)) : -1;
+}
+
+function myStats(uid, profileName) {
+  const groups = loadGroups();
+  const aliases = [profileName].concat(groups.map(g => (g.claims || {})[uid])).filter(Boolean);
+  const games = loadGames().slice().sort((a, b) => a.createdAt - b.createdAt);
+  const me = Object.assign(emptyStats(profileName || 'Mig'), { finished: 0, paid: 0, own: 0, shared: 0 });
+  const others = new Map(); // everyone I've played with, for comparing playing styles
+  const perGroup = new Map();
+  const dummy = () => emptyStats('');
+  games.forEach(g => {
+    const i = myIndexIn(g, groups, uid, aliases);
+    if (i < 0) return;
+    const statOf = j => {
+      if (j === i) return me;
+      const k = playerKey(g.players[j]);
+      if (!others.has(k)) others.set(k, emptyStats(g.players[j]));
+      return others.get(k);
+    };
+    addGame(g, statOf);
+    me.games++;
+    if (g.private) me.own++; else me.shared++;
+    const t = totals(g);
+    if (g.finalScores) me.pts += t[i]; // entered result: points only (rounds already counted by addGame)
+    if (!g.endedAt || (!g.rounds.length && !g.finalScores)) return;
+    me.finished++;
+    if (ranking(g).some(x => x.i === i && x.place === 1)) me.gameWins++;
+    if (!g.private) {
+      const pay = payment(t[i]);
+      me.paid += pay;
+      const pg = perGroup.get(g.groupId) || { games: 0, pts: 0, paid: 0, wins: 0 };
+      pg.games++; pg.pts += t[i]; pg.paid += pay;
+      if (ranking(g).some(x => x.i === i && x.place === 1)) pg.wins++;
+      perGroup.set(g.groupId, pg);
+    }
+  });
+  const arch = styleArchetypes([me, ...others.values()]).get(me) || [];
+  return { me, arch, perGroup, groups };
 }

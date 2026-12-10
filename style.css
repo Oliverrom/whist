@@ -700,3 +700,23 @@ button.link:not(:has(b)) { color: var(--gold-1); text-decoration: underline; tex
 
 /* account bar closer to the screen edges */
 .account-bar { margin-left: 0; margin-right: 0; } /* flush with the buttons and cards below */
+
+/* Profile: your groups with "Du er ..." */
+.my-group { padding: 0; overflow: hidden; }
+.my-group .list-item { padding: 12px 14px; }
+.claim-row {
+  display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--card-edge);
+  color: var(--ink-soft); font-size: 13px; font-weight: 700;
+}
+.claim-row select {
+  flex: 1; font: inherit; font-weight: 700; color: var(--ink); padding: 8px 10px;
+  border-radius: 10px; border: 1px solid var(--card-edge); background: #fffdf6;
+}
+/* login links always on one line, also on narrow phones */
+button.link { white-space: nowrap; }
+@media (max-width: 420px) {
+  #app .login-links:has(.sep) { gap: 10px; }
+  button.link { font-size: 13px; }
+  .login-links .sep { gap: 4px; }
+  .login-links .sep i { font-size: 10px; }
+}

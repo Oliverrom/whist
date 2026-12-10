@@ -9,18 +9,47 @@ const fxRand = (i, k) => {
   return x - Math.floor(x);
 };
 
+// Small randomised particles (embers, flames, snowflakes, breath) – same positions on every redraw.
+const particles = (n, cls, seed, make) => Array.from({ length: n }, (_, i) => `<i class="${cls}" style="${make(i, k => fxRand(i + seed, k))}"></i>`).join('');
+
+// HOT  1: warm glow, heat shimmer, a few embers
+//      2: + small flames on the shoulders, more embers
+//      3: + big flames all around, sparks
+// COLD 1: pale and chilled, frosty breath
+//      2: + snow falling
+//      3: + frozen in an ice block
 function seatFx(s) {
   if (!s) return '';
+  const L = s.level;
   if (s.kind === 'hot') {
-    const n = [0, 6, 10, 15][s.level];
-    const flames = Array.from({ length: n }, (_, i) =>
-      `<i style="--x:${(8 + fxRand(i, 1) * 84).toFixed(1)}%;--d:${(0.9 + fxRand(i, 2) * 0.8).toFixed(2)}s;--dl:-${(fxRand(i, 3) * 1.6).toFixed(2)}s;--s:${(0.7 + fxRand(i, 4) * 0.7).toFixed(2)}"></i>`).join('');
-    return `<div class="fx fire lv${s.level}">${flames}</div>`;
+    const embers = particles([0, 4, 8, 12][L], 'ember', 10, (i, r) =>
+      `--x:${(15 + r(1) * 70).toFixed(0)}%;--d:${(1.6 + r(2) * 1.4).toFixed(2)}s;--dl:-${(r(3) * 2.5).toFixed(2)}s;--dx:${((r(4) - 0.5) * 30).toFixed(0)}px`);
+    const flames = L >= 2 ? particles(L === 2 ? 6 : 14, 'flame', 30, (i, r) => {
+      // level 2: little flames on the shoulders (left/right); level 3: all around
+      const ang = (i / 14) * Math.PI * 2 + r(5) * 0.3; // level 3: a ring of flames around the person
+      const x = L === 2 ? (i % 2 ? 72 + r(1) * 14 : 14 + r(1) * 14) : 50 + 46 * Math.cos(ang);
+      return `--x:${x.toFixed(0)}%;--b:${(L === 2 ? 30 : 36 + 40 * Math.sin(ang)).toFixed(0)}%;--d:${(0.7 + r(2) * 0.6).toFixed(2)}s;--dl:-${(r(3) * 1.2).toFixed(2)}s;--s:${(L === 2 ? 0.55 : 0.8 + r(4) * 0.6).toFixed(2)}`;
+    }) : '';
+    const sparks = L === 3 ? particles(8, 'spark', 60, (i, r) =>
+      `--x:${(20 + r(1) * 60).toFixed(0)}%;--d:${(0.9 + r(2) * 0.7).toFixed(2)}s;--dl:-${(r(3) * 1.5).toFixed(2)}s;--dx:${((r(4) - 0.5) * 70).toFixed(0)}px`) : '';
+    return `<div class="fx hot lv${L}"><div class="heat-glow"></div><div class="heat-haze"></div>${flames}${embers}${sparks}</div>`;
   }
-  const n = [0, 4, 7, 11][s.level];
-  const snow = Array.from({ length: n }, (_, i) =>
-    `<b style="--x:${(fxRand(i, 5) * 100).toFixed(1)}%;--d:${(2.2 + fxRand(i, 6) * 2).toFixed(2)}s;--dl:-${(fxRand(i, 7) * 3).toFixed(2)}s;--s:${(0.6 + fxRand(i, 8) * 0.7).toFixed(2)}">❄</b>`).join('');
-  return `<div class="fx ice lv${s.level}"><div class="frost"></div><div class="icicles"></div>${snow}</div>`;
+  const breath = particles(2, 'breath', 80, (i, r) => `--dl:-${(i * 1.6 + r(1)).toFixed(2)}s`);
+  const snow = L >= 2 ? particles(L === 2 ? 9 : 14, 'flake', 90, (i, r) =>
+    `--x:${(r(1) * 100).toFixed(0)}%;--d:${(2.4 + r(2) * 2).toFixed(2)}s;--dl:-${(r(3) * 4).toFixed(2)}s;--s:${(0.55 + r(4) * 0.6).toFixed(2)};--dx:${((r(5) - 0.5) * 16).toFixed(0)}px`) : '';
+  const block = L === 3 ? `<div class="ice-block"><span class="shine"></span><svg viewBox="0 0 100 100" class="cracks"><path d="M18 24 L34 38 L28 52 M70 18 L62 34 L76 44 M40 80 L52 66 L66 74" /></svg></div>` : '';
+  return `<div class="fx cold lv${L}"><div class="chill"></div>${block}${breath}${snow}</div>`;
+}
+
+// One-shot effect on the seat when a streak ends: the ice shatters / the fire goes out in a puff of smoke.
+function breakFx(kind) {
+  if (kind === 'shatter') {
+    return `<div class="fx-break shatter">${particles(10, 'shard', 120, (i, r) => {
+      const a = (i / 10) * Math.PI * 2 + r(1) * 0.5;
+      return `--tx:${(Math.cos(a) * (40 + r(2) * 30)).toFixed(0)}px;--ty:${(Math.sin(a) * (40 + r(2) * 30)).toFixed(0)}px;--rot:${(r(3) * 360).toFixed(0)}deg`;
+    })}</div>`;
+  }
+  return `<div class="fx-break smoke">${particles(4, 'puff', 140, (i, r) => `--dx:${((r(1) - 0.5) * 30).toFixed(0)}px;--dl:${(i * 0.12).toFixed(2)}s`)}</div>`;
 }
 
 // ---------- Archetype playing cards (tap to flip) ----------
@@ -107,10 +136,10 @@ function roundEvents(g, before, after) {
     const b = before.streakLevel[i], a = after.streakLevel[i];
     const n = esc(name);
     if (a && a.kind === 'hot' && (!b || b.kind !== 'hot' || a.level > b.level)) {
-      const title = [, `${n} er ON FIRE!`, `${n} brænder!`, `${n} er UNSTOPPABLE!`][a.level];
+      const title = [, `${n} er varm`, `${n} har fået ild!`, `${n} brænder!`][a.level];
       ev.push({ kind: 'fire', level: a.level, icon: a.icon, title, sub: `${a.n} vundne runder i træk` });
     } else if (a && a.kind === 'cold' && (!b || b.kind !== 'cold' || a.level > b.level)) {
-      const title = [, `${n} er ved at fryse`, `${n} er iskold`, `${n} er FROSSET FAST`][a.level];
+      const title = [, `${n} er blevet kold`, `Nu sner det på ${n}`, `${n} er frosset fast!`][a.level];
       ev.push({ kind: 'ice', level: a.level, icon: a.icon, title, sub: `${a.n} tabte runder i træk` });
     } else if (b && b.kind === 'hot' && !(a && a.kind === 'hot')) {
       ev.push({ kind: 'out', icon: '💨', title: `${n}s ild er slukket`, sub: `Stimen stoppede ved ${b.n} i træk` });

@@ -85,7 +85,7 @@ function start() {
     const code = g.code || randomCode();
     await setDoc(doc(db, 'groups', g.id), clean({
       name: g.name, members: g.members || [], memberUids: [uid], code, createdBy: uid, createdAt: Date.now(),
-      seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {},
+      seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {}, claims: g.claims || {},
     }));
     await setDoc(doc(db, 'codes', code), { groupId: g.id });
     return code;
@@ -140,13 +140,13 @@ function start() {
         if (!isCloudGroup(g.id)) {
           createGroupInCloud(g).catch(e => fail('Kunne ikke oprette gruppen i skyen', e));
         } else if (creating.has(g.id)) {
-          creating.get(g.id).then(() => updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {} })))
+          creating.get(g.id).then(() => updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {}, claims: g.claims || {} })))
             .catch(e => fail('Kunne ikke opdatere gruppen', e));
         } else {
           const o = old.get(g.id);
-          const fields = x => JSON.stringify([x.name, x.members, x.memberSince || {}, x.seasonStart || 0, x.seasons || []]);
+          const fields = x => JSON.stringify([x.name, x.members, x.memberSince || {}, x.claims || {}, x.seasonStart || 0, x.seasons || []]);
           if (!o || fields(o) !== fields(g)) {
-            updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {}, seasonStart: g.seasonStart || 0, seasons: g.seasons || [] }))
+            updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {}, claims: g.claims || {}, seasonStart: g.seasonStart || 0, seasons: g.seasons || [] }))
               .catch(e => fail('Kunne ikke opdatere gruppen', e));
           }
         }
@@ -176,7 +176,7 @@ function start() {
       const pending = readLocal(GROUPS).filter(g => !snap.docs.some(d => d.id === g.id) && !g.cloud);
       writeLocal(GROUPS, [...fromServer.values()].map(g => ({
         id: g.id, name: g.name, members: g.members || [], code: g.code, cloud: true, createdBy: g.createdBy,
-        seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {},
+        seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {}, claims: g.claims || {},
       })).concat(pending));
       // listen to games of every group; drop groups we're no longer in
       cloudGroups.forEach((_, gid) => subscribeGames(gid));

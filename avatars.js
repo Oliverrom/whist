@@ -105,6 +105,13 @@ function avatarSvg(i, archId) {
               <path d="M22 50 Q16 42 22 34" stroke-width="2"/><path d="M78 50 Q84 42 78 34" stroke-width="2"/>
               <path d="M30 80 Q24 86 30 92" stroke-width="1.6"/><path d="M70 80 Q76 86 70 92" stroke-width="1.6"/>
             </g>`,
+    // 👑 Comeback-kongen: a small gold crown with red stones
+    comeback: `<path d="M38 62 L38 50 L43 56 L50 46 L57 56 L62 50 L62 62 Z" fill="#e0b84f" stroke="#9c7022" stroke-width="1.2" stroke-linejoin="round"/>
+               <rect x="38" y="60" width="24" height="4" rx="1" fill="#d4a441" stroke="#9c7022" stroke-width=".8"/>
+               <circle cx="50" cy="52" r="1.8" fill="#c0392b"/><circle cx="43" cy="58" r="1.3" fill="#2a6ab0"/><circle cx="57" cy="58" r="1.3" fill="#2a6ab0"/>`,
+    // 🧐 Den Snu: a gold monocle on a chain
+    sly: `<circle cx="54" cy="47.5" r="3.6" fill="rgba(220,240,255,.55)" stroke="#d4a441" stroke-width="1.4"/>
+          <path d="M57.4 49 Q63 55 61 64" stroke="#d4a441" stroke-width=".8" fill="none"/>`,
     // 🦊 fox ears (hair already orange)
     fox: `<path d="M38 52 L33 40 L45 47 Z" fill="#e0702a" stroke="#7a3a10" stroke-width="1"/>
           <path d="M62 52 L67 40 L55 47 Z" fill="#e0702a" stroke="#7a3a10" stroke-width="1"/>

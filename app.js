@@ -23,6 +23,23 @@ function updateGame(game) {
 }
 function deleteGame(id) { saveGames(loadGames().filter(g => g.id !== id)); }
 
+// ---------- loading screen (four suits bouncing as a wave) ----------
+const SPLASH_HTML = '<div class="splash-suits"><span>♠</span><span>♥</span><span>♦</span><span>♣</span></div>';
+let loadingEl = null;
+function showLoading() {
+  if (loadingEl) return;
+  loadingEl = document.createElement('div');
+  loadingEl.className = 'splash';
+  loadingEl.innerHTML = SPLASH_HTML;
+  document.body.appendChild(loadingEl);
+}
+function hideLoading() { if (loadingEl) { loadingEl.remove(); loadingEl = null; } }
+// Show the loading screen while a promise (e.g. a call to the cloud) is running.
+async function withLoading(promise) {
+  showLoading();
+  try { return await promise; } finally { hideLoading(); }
+}
+
 // ---------- groups (a fixed circle of people who play many games over different days) ----------
 const GROUP_KEY = 'whist4.groups';
 const ACTIVE_KEY = 'whist4.activeGroup';
@@ -53,6 +70,14 @@ function newGroup(name) {
 }
 function updateGroup(group) {
   saveGroups(loadGroups().map(g => (g.id === group.id ? group : g)));
+}
+function setClaim(groupId, name) {
+  if (!window.cloud || !cloud.user) return;
+  const groups = loadGroups();
+  const grp = groups.find(g => g.id === groupId);
+  if (!grp) return;
+  grp.claims = Object.assign({}, grp.claims, { [cloud.user.uid]: name });
+  saveGroups(groups);
 }
 function addMembers(groupId, names) {
   const groups = loadGroups();
@@ -184,6 +209,7 @@ const TYPE_ICON = {
 
 let celebrateNext = false; // confetti only right after a game is ended
 let pendingEvents = []; // streak / archetype splashes to show after saving a round
+let pendingBreaks = {};  // player index -> 'shatter' | 'smoke', shown once on the seat after saving
 
 // The person sitting at seat i (top-down drawing), nudged in over the table edge and facing the middle.
 // streak (optional) adds flames or frost around the person.
@@ -192,8 +218,10 @@ function personHtml(g, i, archId, streak) {
   const v = seatInward(i, n);
   const off = n > 8 ? 12 : n >= 7 ? 22 : 32;
   const pos = `--ix:${(v.x * off).toFixed(1)}px;--iy:${(v.y * off).toFixed(1)}px`;
+  const brk = pendingBreaks[i];
   return `<div class="person" style="--rot:${seatRotation(i, n)}deg;${pos}">${avatarSvg(i, archId)}</div>
-    ${streak ? `<div class="person-fx" style="${pos}">${seatFx(streak)}</div>` : ''}`;
+    ${streak ? `<div class="person-fx" style="${pos}">${seatFx(streak)}</div>` : ''}
+    ${brk ? `<div class="person-fx" style="${pos}">${breakFx(brk)}</div>` : ''}`;
 }
 // The name pill sits directly below the person, so it never covers them.
 function plateStyle(g, i) {
@@ -297,6 +325,7 @@ function viewGame(id) {
   </div>`;
   app.querySelectorAll('[data-player]').forEach(s => s.onclick = () => showPlayerSheet(g, +s.dataset.player));
   if (pendingEvents.length) { showEvents(pendingEvents); pendingEvents = []; }
+  pendingBreaks = {};
   app.querySelectorAll('[data-start]').forEach(s => s.onclick = () => {
     const i = +s.dataset.start;
     let sel = g.startSeats || [];
@@ -451,7 +480,14 @@ function viewRound(id) {
     r.points = roundPoints(r, n);
     const before = gameLive(g);
     g.rounds.push(r);
-    pendingEvents = roundEvents(g, before, gameLive(g)); // shown on the game screen
+    const after = gameLive(g);
+    pendingEvents = roundEvents(g, before, after); // shown on the game screen
+    pendingBreaks = {};
+    g.players.forEach((_, i) => {
+      const b = before.streakLevel[i], a = after.streakLevel[i];
+      if (b && b.kind === 'cold' && !(a && a.kind === 'cold')) pendingBreaks[i] = 'shatter';
+      if (b && b.kind === 'hot' && !(a && a.kind === 'hot')) pendingBreaks[i] = 'smoke';
+    });
     updateGame(g);
     draft = null;
     go('#game/' + id);
@@ -510,10 +546,10 @@ function viewTable() {
   }));
   app.innerHTML = `
     <h1>Takstoversigt</h1>
-    <p class="hint">Rækker: meldte stik. Kolonner: fåede stik. Hvid = vundet, rød = tabt (højst 50)./p>
     <div style="overflow-x:auto"><table class="ref">
       <tr><th></th><th></th>${Array.from({ length: 14 }, (_, k) => `<th>${k}</th>`).join('')}</tr>${rows}
     </table></div>
+    <p class="hint center">Rækker: meldte stik. Kolonner: fåede stik. Hvid = vundet, rød = tabt (højst 50).</p>
     <h2>Sol-spil</h2>
     ${GAME_TYPES.filter(t => !t.table).map(t => `<div class="card list-item"><div>${t.name}</div><b>${t.fixed}</b></div>`).join('')}
     <p class="hint">1 mod 3: melderen får/betaler 3× taksten, de andre 1× hver. 2 mod 2: alle får/betaler 1×. Spillere der sidder over får 0. Klør som trumf (Alm., Halve og alle VIP): taksten fordobles. 1 VIP og Halve tælles efter samme række. Taksten pr. modspiller er højst 50: i 2 mod 2 vinder/taber man højst 50, alene højst 150 (de tre andre højst 50 hver). Point i en runde giver altid 0 i alt. Betaling: alle betaler ${BUY_IN} kr i indskud, og har man minuspoint, betaler man dem oveni (fx −40 point = ${BUY_IN + 40} kr).</p>
