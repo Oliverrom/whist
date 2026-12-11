@@ -46,6 +46,7 @@ const ARCHETYPES = [
 function roundRoles(r) {
   const seated = seatedOf(r);
   let bidders = r.callers.slice(), partners = [];
+  if (r.multi) return { bidders, partners, defenders: seated.filter(i => !r.callers.includes(i)) }; // all on sol, each alone
   if (r.bidder != null && r.callers.includes(r.bidder)) {
     bidders = [r.bidder];
     partners = r.callers.filter(i => i !== r.bidder);
@@ -92,6 +93,7 @@ function addGame(g, statOf) {
     }
     bidders.forEach(i => {
       const s = statOf(i);
+      const won = r.multi ? r.winners.includes(i) : callerWon(r);
       s.calls++;
       if (won) s.callWins++; else s.lostCalls++;
       if (gt.table) {
@@ -99,7 +101,7 @@ function addGame(g, statOf) {
         if (r.stik === r.bid) s.exact++;
         if (r.stik > r.bid) s.over += r.stik - r.bid; // extra stik over the bid
       }
-      if (r.callers.length === 1) { s.solo++; if (won) s.soloWins++; }
+      if (r.callers.length === 1 || r.multi) { s.solo++; if (won) s.soloWins++; }
       if (!s.types[r.type]) { s.types[r.type] = true; s.typeCount++; }
     });
     partners.forEach(i => { const s = statOf(i); s.partner++; if (won) s.partnerWins++; });

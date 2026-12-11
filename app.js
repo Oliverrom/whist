@@ -158,8 +158,13 @@ function ranking(game) {
 function roundLabel(r) {
   const g = gameType(r.type);
   let s = g.table ? `${r.bid} ${g.name}${r.clubs ? ' ♣×2' : ''}` : g.name;
-  s += r.callers.length === 1 ? ' (1v3)' : ' (2v2)';
+  s += r.multi ? ` (${r.callers.length} på sol)` : r.callers.length === 1 ? ' (1v3)' : ' (2v2)';
   return s;
+}
+// "– 9 stik" / "– vundet" / "– Anders vandt" after the label
+function roundOutcome(r, players) {
+  if (r.multi) return r.winners.length ? ` – ${r.winners.map(i => players[i]).join(' & ')} vandt` : ' – alle tabte';
+  return gameType(r.type).table ? ` – ${r.stik} stik` : r.won ? ' – vundet' : ' – tabt';
 }
 function go(hash) { location.hash = hash; }
 
@@ -367,7 +372,7 @@ function scoreTable(g) {
     ${g.rounds.map((r, k) => {
       const seated = seatedOf(r);
       return `<tr>
-      <td class="game">${k + 1}. ${esc(roundLabel(r))}${gameType(r.type).table ? ` – ${r.stik} stik` : r.won ? ' – vundet' : ' – tabt'}</td>
+      <td class="game">${k + 1}. ${esc(roundLabel(r) + roundOutcome(r, g.players))}</td>
       ${r.points.map((p, i) => seated.includes(i) ? `<td class="${cls(p)}">${fmt(p)}</td>` : `<td class="out">–</td>`).join('')}
     </tr>`;
     }).join('')}
@@ -386,10 +391,14 @@ function viewRound(id) {
   if (nextSeated(g).length !== 4) return go('#game/' + id); // starting 4 not chosen yet
   if (!draft || draft.gameId !== id) {
     // bidder = who melds (highest bid). partner: null = not chosen yet, -1 = plays alone (1 mod 3)
-    draft = { gameId: id, seated: nextSeated(g), type: null, bid: null, clubs: false, bidder: null, partner: null, stik: null, won: null };
+    draft = { gameId: id, seated: nextSeated(g), type: null, bid: null, clubs: false, bidder: null, partner: null, stik: null, won: null, joined: [], winners: null };
   }
   const d = draft;
-  d.callers = d.bidder === null ? [] : d.partner === null || d.partner < 0 ? [d.bidder] : [d.bidder, d.partner];
+  // sol played alone: others may join, each playing their own sol
+  const multiOk = d.type && !gameType(d.type).table && d.partner === -1;
+  if (!multiOk) d.joined = [];
+  const multi = multiOk && d.joined.length > 0;
+  d.callers = d.bidder === null ? [] : d.partner === null || d.partner < 0 ? [d.bidder, ...d.joined] : [d.bidder, d.partner];
   const gt = d.type && gameType(d.type);
   const extra = n > 4;
   let num = 0;
@@ -428,7 +437,16 @@ function viewRound(id) {
         ${chip('partner', -1, d.partner === -1, 'Ingen – alene (1 mod 3)')}</div>`;
   }
   const callersDone = bidDone && d.bidder !== null && d.partner !== null;
-  if (callersDone) {
+  if (callersDone && multiOk) {
+    html += `<h2>${step()}. Andre med på ${gt.name.toLowerCase()}?</h2>
+      <p class="hint">Hver spiller sin egen ${gt.name.toLowerCase()}. Tryk på dem der er med.</p>
+      <div class="chips">${d.seated.filter(i => i !== d.bidder).map(i => chip('join', i, d.joined.includes(i), esc(g.players[i]))).join('')}</div>`;
+  }
+  if (callersDone && multi) {
+    html += `<h2>${step()}. Hvem vandt?</h2>
+      <div class="chips">${d.callers.map(i => chip('winner', i, (d.winners || []).includes(i), esc(g.players[i]))).join('')}
+        ${chip('winner', -1, d.winners !== null && !d.winners.length, 'Ingen – alle tabte')}</div>`;
+  } else if (callersDone) {
     const who = d.callers.map(i => esc(g.players[i])).join(' & ');
     if (gt.table) {
       html += `<h2>${step()}. Hvor mange stik fik ${who}?</h2>
@@ -438,17 +456,21 @@ function viewRound(id) {
         <div class="chips">${chip('won', 1, d.won === true, 'Vundet')}${chip('won', 0, d.won === false, 'Tabt')}</div>`;
     }
   }
-  const complete = callersDone && (gt.table ? d.stik !== null : d.won !== null);
+  const complete = callersDone && (multi ? d.winners !== null : gt.table ? d.stik !== null : d.won !== null);
   const buildRound = () => ({
     type: d.type, bid: gt.table ? d.bid : null, clubs: gt.trump ? d.clubs : false, seated: d.seated.slice(),
     bidder: d.bidder, // who melded (the other caller, if any, is the partner)
-    callers: d.callers.slice().sort((a, b) => a - b), stik: gt.table ? d.stik : null, won: gt.table ? null : d.won,
+    callers: d.callers.slice().sort((a, b) => a - b), stik: gt.table ? d.stik : null,
+    won: gt.table ? null : multi ? d.winners.length > 0 : d.won,
+    ...(multi ? { multi: true, winners: d.winners.slice().sort((a, b) => a - b) } : {}),
   });
   if (complete) {
     const r = buildRound();
     const pts = roundPoints(r, n);
     html += `<div class="card preview">
-      <div class="result-msg">${d.callers.map(i => esc(g.players[i])).join(' & ')} ${callerWon(r) ? 'vandt' : 'tabte'} – takst ${roundValue(r)}</div>
+      <div class="result-msg">${multi
+        ? (r.winners.length ? `${r.winners.map(i => esc(g.players[i])).join(' & ')} vandt` : 'Alle sol-spillere tabte')
+        : `${d.callers.map(i => esc(g.players[i])).join(' & ')} ${callerWon(r) ? 'vandt' : 'tabte'}`} – takst ${roundValue(r)}</div>
       <table class="score"><tr>${d.seated.map(i => `<th style="color:#5d5648">${esc(g.players[i])}</th>`).join('')}</tr>
       <tr>${d.seated.map(i => pts[i]).map(p => `<td style="color:${p > 0 ? '#2d7a3a' : p < 0 ? 'var(--red)' : 'inherit'};font-weight:700;font-size:18px">${fmt(p)}</td>`).join('')}</tr></table>
     </div>`;
@@ -459,7 +481,7 @@ function viewRound(id) {
     <div class="col">${html.slice(leftEnd)}</div></div>`;
 
   app.querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
-    d.type = b.dataset.type; d.stik = null; d.won = null;
+    d.type = b.dataset.type; d.stik = null; d.won = null; d.winners = null;
     if (!gameType(d.type).table) d.bid = null;
     viewRound(id);
   });
@@ -468,11 +490,24 @@ function viewRound(id) {
   app.querySelectorAll('[data-bidder]').forEach(b => b.onclick = () => {
     d.bidder = +b.dataset.bidder;
     if (d.partner === d.bidder) d.partner = null;
+    d.joined = d.joined.filter(x => x !== d.bidder); d.winners = null;
     viewRound(id);
   });
-  app.querySelectorAll('[data-partner]').forEach(b => b.onclick = () => { d.partner = +b.dataset.partner; viewRound(id); });
+  app.querySelectorAll('[data-partner]').forEach(b => b.onclick = () => { d.partner = +b.dataset.partner; d.winners = null; viewRound(id); });
   app.querySelectorAll('[data-stik]').forEach(b => b.onclick = () => { d.stik = +b.dataset.stik; viewRound(id); });
   app.querySelectorAll('[data-won]').forEach(b => b.onclick = () => { d.won = b.dataset.won === '1'; viewRound(id); });
+  app.querySelectorAll('[data-join]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.join;
+    d.joined = d.joined.includes(i) ? d.joined.filter(x => x !== i) : [...d.joined, i];
+    d.winners = null; d.won = null;
+    viewRound(id);
+  });
+  app.querySelectorAll('[data-winner]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.winner;
+    const w = d.winners || [];
+    d.winners = i < 0 ? [] : w.includes(i) ? w.filter(x => x !== i) : [...w, i];
+    viewRound(id);
+  });
   document.getElementById('cancel').onclick = () => { draft = null; go('#game/' + id); };
   document.getElementById('save').onclick = () => {
     if (!complete) return;

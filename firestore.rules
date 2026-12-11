@@ -20,11 +20,14 @@ service cloud.firestore {
 
     match /groups/{groupId} {
       allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
-      allow create: if signedIn() && request.resource.data.memberUids == [request.auth.uid];
-      allow delete: if signedIn() && request.auth.uid in resource.data.memberUids;
+      allow create: if signedIn() && request.resource.data.memberUids == [request.auth.uid]
+                    && request.resource.data.createdBy == request.auth.uid;
+      // only the person who created the group can delete it
+      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
       allow update: if signedIn() && (
-        // members can change anything
-        request.auth.uid in resource.data.memberUids ||
+        // members can change anything except who created the group
+        (request.auth.uid in resource.data.memberUids &&
+         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy'])) ||
         // a non-member may only add themselves, and only when they send the group's code
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'joinCode']) &&
          request.resource.data.joinCode == resource.data.code &&

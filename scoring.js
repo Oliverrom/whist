@@ -48,6 +48,7 @@ function tableValue(type, bid, stik) {
 
 // Did the calling side win?
 function callerWon(round) {
+  if (round.multi) return round.winners.length > 0;
   return gameType(round.type).table ? round.stik >= round.bid : !!round.won;
 }
 
@@ -65,8 +66,19 @@ function roundValue(round) {
 // 2 vs 2: each caller ±X, each opponent ∓X.
 // 1 vs 3: caller ±3X, each opponent ∓X.
 // X is at most 50, so the round always sums to 0.
+// Several on sol (round.multi): each plays alone. round.winners = the sol players who won.
+//   Someone won: every winner gets X from each of the 3 others; the sol players who lost
+//   just pay like everybody else.  Nobody won: every sol player pays X to each of the 3 others.
 function roundPoints(round, nPlayers = 4) {
   const x = roundValue(round);
+  if (round.multi) {
+    const seated = round.seated || [0, 1, 2, 3];
+    const pts = new Array(nPlayers).fill(0);
+    const settle = (p, sign) => seated.forEach(j => { if (j !== p) { pts[p] += sign * x; pts[j] -= sign * x; } });
+    if (round.winners.length) round.winners.forEach(w => settle(w, 1));
+    else round.callers.forEach(c => settle(c, -1));
+    return pts.map(p => p + 0);
+  }
   const sign = callerWon(round) ? 1 : -1;
   const solo = round.callers.length === 1;
   const seated = round.seated || [0, 1, 2, 3];
