@@ -269,6 +269,21 @@ function askConfirm(message, onYes, yesLabel = 'Ja') {
 function showMessage(message) { dialog(message, [{ label: 'OK', primary: true }]); }
 
 // ---------- screens ----------
+// Large screens: put the middle of the score panel level with the middle of the green table.
+function alignScoreToTable() {
+  const score = app.querySelector('.game-grid .g-score');
+  const felt = app.querySelector('.game-grid .g-table .felt');
+  const panel = score && score.querySelector('.table-wrap');
+  if (!score || !felt || !panel) return;
+  score.style.marginTop = '';
+  if (getComputedStyle(app.querySelector('.game-grid')).display !== 'grid') return;
+  const f = felt.getBoundingClientRect(), p = panel.getBoundingClientRect();
+  const shift = (f.top + f.height / 2) - (p.top + p.height / 2);
+  const now = parseFloat(getComputedStyle(score).marginTop) || 0;
+  score.style.marginTop = Math.max(0, Math.round(now + shift)) + 'px';
+}
+window.addEventListener('resize', () => alignScoreToTable());
+
 function viewGame(id) {
   const g = getGame(id);
   if (!g) return go('#');
@@ -312,22 +327,20 @@ function viewGame(id) {
     });
     cardsRow = archCardsRow(g, live);
   }
-  app.innerHTML = `${gameCodeBar(g)}<div class="split">
-    <div class="col">
-      ${table}
-      <button class="primary" data-go="#round/${id}" ${ready ? '' : 'disabled'}>+ Ny runde</button>
-      ${cardsRow}
-    </div>
-    <div class="col">
-      ${scoreTable(g)}
-      ${endHint}
-      <div class="row">
-        ${g.rounds.length ? `<button id="undo">Fortryd runde</button>` : ''}
-        <button id="end" ${ok ? '' : 'disabled'}>Afslut spil</button>
-      </div>
-      <button class="ghost" data-go="#">Hjem</button>
-    </div>
+  // Phone: one column in this order. Large screens: a grid where "+ Ny runde" lines up with
+  // the Fortryd/Afslut buttons, and the archetypes sit in the right column below them.
+  app.innerHTML = `${gameCodeBar(g)}<div class="game-grid">
+    <div class="g-table">${table}</div>
+    <div class="g-new"><button class="primary" data-go="#round/${id}" ${ready ? '' : 'disabled'}>+ Ny runde</button></div>
+    ${cardsRow ? `<div class="g-cards">${cardsRow}</div>` : ''}
+    <div class="g-score">${scoreTable(g)}${endHint}</div>
+    <div class="g-btns"><div class="row">
+      ${g.rounds.length ? `<button id="undo">Fortryd runde</button>` : ''}
+      <button id="end" ${ok ? '' : 'disabled'}>Afslut spil</button>
+    </div></div>
+    <div class="g-home"><button class="ghost" data-go="#">Hjem</button></div>
   </div>`;
+  alignScoreToTable();
   app.querySelectorAll('[data-player]').forEach(s => s.onclick = () => showPlayerSheet(g, +s.dataset.player));
   if (pendingEvents.length) { showEvents(pendingEvents); pendingEvents = []; }
   pendingBreaks = {};

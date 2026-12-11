@@ -720,3 +720,31 @@ button.link { white-space: nowrap; }
   .login-links .sep { gap: 4px; }
   .login-links .sep i { font-size: 10px; }
 }
+/* the gold frame follows the page (around all content) instead of being fixed to the screen,
+   so nothing scrolls across its bottom edge */
+body { position: relative; }
+body::before { position: absolute; }
+/* ---------- Game screen layout ---------- */
+#app .game-grid > * + * { margin-top: 22px; }
+#app .game-grid > .g-score { margin-top: 34px; }
+.game-grid .g-new > button, .game-grid .g-btns .row > button, .game-grid .g-home > button { margin-top: 0; margin-bottom: 0; }
+.game-grid .g-score > h2:first-child { margin-top: 0; margin-bottom: 14px; }
+.game-grid .g-score > * + * { margin-top: 22px; }
+.game-grid .g-cards > * + * { margin-top: 14px; }
+@media (min-width: 960px) and (orientation: landscape) {
+  .game-grid {
+    display: grid; grid-template-columns: 1fr 1fr; column-gap: 36px; row-gap: 22px; align-items: start;
+    grid-template-areas: "table score" "new btns" ". cards" ". home";
+  }
+  #app .game-grid > * { margin-top: 0; }
+  .game-grid .g-table { grid-area: table; }
+  .game-grid .g-score { grid-area: score; }
+  .game-grid .g-score > h2:first-child { margin-top: 6px; }
+  .game-grid .g-new { grid-area: new; }
+  .game-grid .g-btns { grid-area: btns; }
+  .game-grid .g-cards { grid-area: cards; margin-top: 12px !important; }
+  .game-grid .g-home { grid-area: home; }
+}
+.game-grid .g-cards > h2:first-child { margin-top: 12px; margin-bottom: 0; }
+#app .game-grid > .g-cards { margin-top: 34px; }
+@media (min-width: 960px) and (orientation: landscape) { .game-grid .g-score { align-self: start; } }
