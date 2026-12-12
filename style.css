@@ -724,33 +724,34 @@ button.link { white-space: nowrap; }
    so nothing scrolls across its bottom edge */
 body { position: relative; }
 body::before { position: absolute; }
-/* ---------- Game screen layout ---------- */
-#app .game-grid > * + * { margin-top: 22px; }
-#app .game-grid > .g-score { margin-top: 34px; }
-.game-grid .g-new > button, .game-grid .g-btns .row > button, .game-grid .g-home > button { margin-top: 0; margin-bottom: 0; }
-.game-grid .g-score > h2:first-child { margin-top: 0; margin-bottom: 14px; }
-.game-grid .g-score > * + * { margin-top: 22px; }
-.game-grid .g-cards > * + * { margin-top: 14px; }
-@media (min-width: 960px) and (orientation: landscape) {
-  .game-grid {
-    display: grid; grid-template-columns: 1fr 1fr; column-gap: 36px; row-gap: 22px; align-items: start;
-    grid-template-areas: "table score" "new btns" ". cards" ". home";
-  }
-  #app .game-grid > * { margin-top: 0; }
-  .game-grid .g-table { grid-area: table; }
-  .game-grid .g-score { grid-area: score; }
-  .game-grid .g-score > h2:first-child { margin-top: 6px; }
-  .game-grid .g-new { grid-area: new; }
-  .game-grid .g-btns { grid-area: btns; }
-  .game-grid .g-cards { grid-area: cards; margin-top: 12px !important; }
-  .game-grid .g-home { grid-area: home; }
-}
-.game-grid .g-cards > h2:first-child { margin-top: 12px; margin-bottom: 0; }
-#app .game-grid > .g-cards { margin-top: 34px; }
-@media (min-width: 960px) and (orientation: landscape) { .game-grid .g-score { align-self: start; } }
 /* sol: win/lose per player */
 .sol-result { display: grid; grid-template-columns: minmax(70px, 30%) 1fr; align-items: center; gap: 12px; }
 .sol-result + .sol-result { margin-top: 10px; }
 .sol-result:has(> .chips:only-child) { display: block; }
 .sol-result .sol-name { font-weight: 700; color: var(--cream); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sol-result .chips { margin: 0; }
+/* ---------- Game screen layout ----------
+   Phone: one column – table, + Ny runde, archetypes, scores, buttons, Hjem.
+   Large screens: table left / archetypes + scores right (centred on the table),
+   then "+ Ny runde" level with Fortryd · Afslut · Hjem. */
+.game-grid button { margin-top: 0; margin-bottom: 0; }
+#app .game-grid > * + * { margin-top: 22px; }
+#app .game-grid > .g-right { margin-top: 34px; }
+.game-grid h2 { margin-top: 0; margin-bottom: 14px; }
+.game-grid .g-right > * + * { margin-top: 34px; }
+.game-grid .g-score > * + * { margin-top: 22px; }
+.game-grid .g-btns .home-inline { display: none; }
+@media (min-width: 960px) and (orientation: landscape) {
+  .game-grid {
+    display: grid; grid-template-columns: 1fr 1fr; column-gap: 36px; row-gap: 34px;
+    grid-template-areas: "table right" "new btns";
+    align-items: center;
+  }
+  #app .game-grid > * { margin-top: 0; }
+  .game-grid .g-table { grid-area: table; }
+  .game-grid .g-right { grid-area: right; align-self: start; }
+  .game-grid .g-new { grid-area: new; }
+  .game-grid .g-btns { grid-area: btns; }
+  .game-grid .g-btns .home-inline { display: block; }
+  .game-grid .g-home { display: none; }
+}

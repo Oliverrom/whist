@@ -78,8 +78,7 @@ function archCardsRow(g, live) {
   const cards = live.archetypes.flatMap((list, i) => list.map(a => archCard(a, g.players[i])));
   if (!cards.length) return '';
   return `<h2>Arketyper ved bordet</h2>
-    <div class="arch-cards">${cards.join('')}</div>
-    <p class="hint center">Tryk på et kort for at se hvad det betyder · tryk på en spiller for detaljer</p>`;
+    <div class="arch-cards">${cards.join('')}</div>`;
 }
 
 // Click handling for flip cards (works for every screen, set up once).

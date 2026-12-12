@@ -79,7 +79,7 @@ function gameItem(g, groupName = '') {
 
 // The group code shown at the top of a shared game, so people at the table can join right away.
 function gameCodeBar(g) {
-  if (g.private) return '<div class="code-strip"><span>Eget spil · kun på denne telefon</span></div>';
+  if (g.private) return '';
   const grp = loadGroups().find(x => x.id === g.groupId);
   if (!grp || !grp.code) return '';
   return `<div class="code-strip"><span>${esc(grp.name)} · kode <b>${esc(grp.code)}</b></span><button data-sharecode="${grp.id}">Del</button></div>`;
