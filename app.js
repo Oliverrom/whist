@@ -404,15 +404,16 @@ function viewRound(id) {
   if (nextSeated(g).length !== 4) return go('#game/' + id); // starting 4 not chosen yet
   if (!draft || draft.gameId !== id) {
     // bidder = who melds (highest bid). partner: null = not chosen yet, -1 = plays alone (1 mod 3)
-    draft = { gameId: id, seated: nextSeated(g), type: null, bid: null, clubs: false, bidder: null, partner: null, stik: null, won: null, joined: [], winners: null };
+    draft = { gameId: id, seated: nextSeated(g), type: null, bid: null, clubs: false, bidder: null, partner: null, stik: null, won: null, joined: [], joinDone: false, results: {} };
   }
   const d = draft;
-  // sol played alone: others may join, each playing their own sol
-  const multiOk = d.type && !gameType(d.type).table && d.partner === -1;
-  if (!multiOk) d.joined = [];
-  const multi = multiOk && d.joined.length > 0;
-  d.callers = d.bidder === null ? [] : d.partner === null || d.partner < 0 ? [d.bidder, ...d.joined] : [d.bidder, d.partner];
   const gt = d.type && gameType(d.type);
+  // Sol games: one person melds, others may join (each plays their own sol), then win/lose per person.
+  const isSol = !!gt && !gt.table;
+  const multi = isSol && d.joined.length > 0;
+  d.callers = d.bidder === null ? []
+    : isSol ? [d.bidder, ...d.joined]
+    : d.partner === null || d.partner < 0 ? [d.bidder] : [d.bidder, d.partner];
   const extra = n > 4;
   let num = 0;
   const step = () => ++num;
@@ -444,21 +445,22 @@ function viewRound(id) {
   if (bidDone) {
     html += `<h2>${step()}. Hvem melder?</h2>      <div class="chips">${d.seated.map(i => chip('bidder', i, d.bidder === i, esc(g.players[i]))).join('')}</div>`;
   }
-  if (bidDone && d.bidder !== null) {
+  if (bidDone && d.bidder !== null && isSol) {
+    const sol = gt.name.toLowerCase();
+    html += `<h2>${step()}. Hvem går med?</h2>
+      <p class="hint">Tryk på dem der også spiller ${sol} – hver spiller sin egen.</p>
+      <div class="chips">${d.seated.filter(i => i !== d.bidder).map(i => chip('join', i, d.joined.includes(i), esc(g.players[i]))).join('')}
+        ${chip('join', -1, d.joinDone && !d.joined.length, `Ingen – kun ${esc(g.players[d.bidder])}`)}</div>`;
+  } else if (bidDone && d.bidder !== null) {
     html += `<h2>${step()}. Makker?</h2>
       <div class="chips">${d.seated.filter(i => i !== d.bidder).map(i => chip('partner', i, d.partner === i, esc(g.players[i]))).join('')}
         ${chip('partner', -1, d.partner === -1, 'Ingen – alene (1 mod 3)')}</div>`;
   }
-  const callersDone = bidDone && d.bidder !== null && d.partner !== null;
-  if (callersDone && multiOk) {
-    html += `<h2>${step()}. Andre med på ${gt.name.toLowerCase()}?</h2>
-      <p class="hint">Hver spiller sin egen ${gt.name.toLowerCase()}. Tryk på dem der er med.</p>
-      <div class="chips">${d.seated.filter(i => i !== d.bidder).map(i => chip('join', i, d.joined.includes(i), esc(g.players[i]))).join('')}</div>`;
-  }
-  if (callersDone && multi) {
-    html += `<h2>${step()}. Hvem vandt?</h2>
-      <div class="chips">${d.callers.map(i => chip('winner', i, (d.winners || []).includes(i), esc(g.players[i]))).join('')}
-        ${chip('winner', -1, d.winners !== null && !d.winners.length, 'Ingen – alle tabte')}</div>`;
+  const callersDone = bidDone && d.bidder !== null && (isSol ? d.joinDone : d.partner !== null);
+  if (callersDone && isSol) {
+    html += `<h2>${step()}. ${d.callers.length > 1 ? 'Hvem vandt og tabte?' : `Vandt ${esc(g.players[d.bidder])}?`}</h2>
+      ${d.callers.map(i => `<div class="sol-result">${d.callers.length > 1 ? `<span class="sol-name">${esc(g.players[i])}</span>` : ''}
+        <div class="chips">${chip('res', i + ':1', d.results[i] === true, 'Vundet')}${chip('res', i + ':0', d.results[i] === false, 'Tabt')}</div></div>`).join('')}`;
   } else if (callersDone) {
     const who = d.callers.map(i => esc(g.players[i])).join(' & ');
     if (gt.table) {
@@ -469,13 +471,14 @@ function viewRound(id) {
         <div class="chips">${chip('won', 1, d.won === true, 'Vundet')}${chip('won', 0, d.won === false, 'Tabt')}</div>`;
     }
   }
-  const complete = callersDone && (multi ? d.winners !== null : gt.table ? d.stik !== null : d.won !== null);
+  const complete = callersDone && (isSol ? d.callers.every(i => d.results[i] !== undefined) : gt.table ? d.stik !== null : d.won !== null);
+  const winners = isSol ? d.callers.filter(i => d.results[i] === true) : [];
   const buildRound = () => ({
     type: d.type, bid: gt.table ? d.bid : null, clubs: gt.trump ? d.clubs : false, seated: d.seated.slice(),
     bidder: d.bidder, // who melded (the other caller, if any, is the partner)
     callers: d.callers.slice().sort((a, b) => a - b), stik: gt.table ? d.stik : null,
-    won: gt.table ? null : multi ? d.winners.length > 0 : d.won,
-    ...(multi ? { multi: true, winners: d.winners.slice().sort((a, b) => a - b) } : {}),
+    won: gt.table ? null : isSol ? winners.length > 0 : d.won,
+    ...(multi ? { multi: true, winners: winners.slice().sort((a, b) => a - b) } : {}),
   });
   if (complete) {
     const r = buildRound();
@@ -494,7 +497,8 @@ function viewRound(id) {
     <div class="col">${html.slice(leftEnd)}</div></div>`;
 
   app.querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
-    d.type = b.dataset.type; d.stik = null; d.won = null; d.winners = null;
+    d.type = b.dataset.type; d.stik = null; d.won = null; d.results = {};
+    if (!gameType(d.type).table) { d.partner = null; }
     if (!gameType(d.type).table) d.bid = null;
     viewRound(id);
   });
@@ -503,22 +507,22 @@ function viewRound(id) {
   app.querySelectorAll('[data-bidder]').forEach(b => b.onclick = () => {
     d.bidder = +b.dataset.bidder;
     if (d.partner === d.bidder) d.partner = null;
-    d.joined = d.joined.filter(x => x !== d.bidder); d.winners = null;
+    d.joined = d.joined.filter(x => x !== d.bidder); d.results = {};
     viewRound(id);
   });
-  app.querySelectorAll('[data-partner]').forEach(b => b.onclick = () => { d.partner = +b.dataset.partner; d.winners = null; viewRound(id); });
+  app.querySelectorAll('[data-partner]').forEach(b => b.onclick = () => { d.partner = +b.dataset.partner; viewRound(id); });
   app.querySelectorAll('[data-stik]').forEach(b => b.onclick = () => { d.stik = +b.dataset.stik; viewRound(id); });
   app.querySelectorAll('[data-won]').forEach(b => b.onclick = () => { d.won = b.dataset.won === '1'; viewRound(id); });
   app.querySelectorAll('[data-join]').forEach(b => b.onclick = () => {
     const i = +b.dataset.join;
-    d.joined = d.joined.includes(i) ? d.joined.filter(x => x !== i) : [...d.joined, i];
-    d.winners = null; d.won = null;
+    d.joined = i < 0 ? [] : d.joined.includes(i) ? d.joined.filter(x => x !== i) : [...d.joined, i];
+    d.joinDone = true;
+    Object.keys(d.results).forEach(k => { if (+k !== d.bidder && !d.joined.includes(+k)) delete d.results[k]; });
     viewRound(id);
   });
-  app.querySelectorAll('[data-winner]').forEach(b => b.onclick = () => {
-    const i = +b.dataset.winner;
-    const w = d.winners || [];
-    d.winners = i < 0 ? [] : w.includes(i) ? w.filter(x => x !== i) : [...w, i];
+  app.querySelectorAll('[data-res]').forEach(b => b.onclick = () => {
+    const [i, v] = b.dataset.res.split(':').map(Number);
+    d.results[i] = v === 1;
     viewRound(id);
   });
   document.getElementById('cancel').onclick = () => { draft = null; go('#game/' + id); };
