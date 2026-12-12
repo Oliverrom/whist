@@ -109,6 +109,8 @@ async function start() {
     localStorage.setItem('whist4.activeGroup', gid);
     return gid;
   };
+  // Pass the group on to another member (they become the one who can delete it / pass it on).
+  cloud.transferOwnership = (gid, newUid) => updateDoc(doc(db, 'groups', gid), { createdBy: newUid });
   cloud.isCreator = gid => (cloudGroups.get(gid) || {}).createdBy === (cloud.user && cloud.user.uid);
   // For checking: what the server (not this phone's cache) has for a group.
   cloud.serverGroups = async () => (await getDocsFromServer(query(collection(db, 'groups'), where('memberUids', 'array-contains', cloud.user.uid)))).docs.map(d => ({ id: d.id, name: d.data().name }));
@@ -185,7 +187,7 @@ async function start() {
       creating.forEach((_, id) => { if (!cloudGroups.has(id)) cloudGroups.set(id, { id, createdBy: uid }); });
       const pending = readLocal(GROUPS).filter(g => !snap.docs.some(d => d.id === g.id) && !g.cloud);
       writeLocal(GROUPS, [...fromServer.values()].map(g => ({
-        id: g.id, name: g.name, members: g.members || [], code: g.code, cloud: true, createdBy: g.createdBy,
+        id: g.id, name: g.name, members: g.members || [], code: g.code, cloud: true, createdBy: g.createdBy, memberUids: g.memberUids || [],
         seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {}, claims: g.claims || {},
       })).concat(pending));
       // listen to games of every group; drop groups we're no longer in

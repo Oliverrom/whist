@@ -8,7 +8,8 @@ rules_version = '2';
 //     and its games. Groups and codes can never be listed – only looked up by their exact id.
 //   - Joining: a logged-in person may add ONLY themselves, and only with the group's exact code.
 //   - Leaving: a member may remove ONLY themselves.
-//   - Only the creator can delete the group or its code. Nobody can change the creator or the code.
+//   - Only the owner (creator) can delete the group or its code, or pass ownership on to another member.
+//     Nobody else can change the owner or the code.
 //   - Each member can only set their own "Du er …" (claims) entry.
 //   - Everything written is checked for type and size, so nobody can stuff the database.
 service cloud.firestore {
@@ -78,12 +79,17 @@ service cloud.firestore {
          changed().hasOnly(['name', 'members', 'memberSince', 'claims', 'seasonStart', 'seasons']) &&
          validGroupFields(request.resource.data) &&
          ownClaimOnly()) ||
-        // 2) a member leaves: removes only themselves (the creator deletes the group instead)
+        // 2) the owner passes the group on to another member
+        (uid() == resource.data.createdBy &&
+         changed().hasOnly(['createdBy']) &&
+         request.resource.data.createdBy is string &&
+         request.resource.data.createdBy in resource.data.memberUids) ||
+        // 3) a member leaves: removes only themselves (the creator deletes the group instead)
         (uid() in resource.data.memberUids && uid() != resource.data.createdBy &&
          changed().hasOnly(['memberUids']) &&
          request.resource.data.memberUids.toSet() == resource.data.memberUids.toSet().difference([uid()].toSet()) &&
          request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1) ||
-        // 3) someone joins: adds only themselves, and only with the group's exact code
+        // 4) someone joins: adds only themselves, and only with the group's exact code
         (!(uid() in resource.data.memberUids) &&
          changed().hasOnly(['memberUids', 'joinCode']) &&
          request.resource.data.joinCode == resource.data.code &&

@@ -282,11 +282,28 @@ function viewGroup(id) {
     <h2>Navn</h2>
     <div class="inline-form"><input type="text" id="rename" maxlength="30" value="${esc(grp.name)}"><button id="saverename">Omdøb</button></div>
 
+    ${isShared() && grp.cloud && cloud.isCreator(grp.id) ? '<button id="transfer">Overdrag gruppen</button>' : ''}
     ${!isShared() || !grp.cloud || cloud.isCreator(grp.id)
       ? '<button class="danger" id="delgroup">Slet gruppe</button>'
       : '<button class="danger" id="leavegroup">Forlad gruppe</button>'}
     <button class="ghost" data-go="#">Tilbage</button>
   `;
+  const transfer = document.getElementById('transfer');
+  if (transfer) transfer.onclick = () => {
+    // people with an account in the group who have said which player they are ("Hvem er du?")
+    const me = cloud.user && cloud.user.uid;
+    const people = Object.entries(grp.claims || {}).filter(([u]) => u !== me && (grp.memberUids || []).includes(u));
+    if (!people.length) return showMessage(`Der er ingen at overdrage til endnu. Den nye ejer skal først oprette en konto, tilslutte sig med koden ${grp.code} og vælge sit navn under "Hvem er du?".`);
+    dialog('Hvem skal overtage gruppen?', [
+      ...people.map(([u, name]) => ({ label: name, action: () => askConfirm(
+        `Overdrag ${grp.name} til ${name}? ${name} bliver ejer og kan slette gruppen. Du er stadig medlem og kan spille som før.`,
+        async () => {
+          try { await withLoading(cloud.transferOwnership(grp.id, u)); showMessage(`${name} ejer nu ${grp.name}.`); }
+          catch (e) { showMessage('Kunne ikke overdrage gruppen: ' + (e.code || e.message)); }
+        }, 'Overdrag') })),
+      { label: 'Annuller' },
+    ]);
+  };
   const leave = document.getElementById('leavegroup');
   if (leave) leave.onclick = () => askConfirm(`Forlad ${grp.name}? Gruppen og dens spil forsvinder fra din telefon, men bliver hos de andre.`, async () => {
     try { await withLoading(cloud.leave(grp.id)); go('#'); } catch (e) { showMessage('Kunne ikke forlade gruppen: ' + (e.code || e.message)); }

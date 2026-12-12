@@ -128,7 +128,6 @@ button.primary {
   text-transform: uppercase; letter-spacing: .16em; font-size: 15px; font-weight: 800;
 }
 button.danger { color: var(--lose); border-color: rgba(255,123,107,.45); }
-button.ghost { background: transparent; border-color: transparent; box-shadow: none; color: var(--muted); font-weight: 500; }
 button:disabled { opacity: .35; pointer-events: none; }
 .row { display: flex; gap: 10px; }
 .row > * { flex: 1; }
@@ -611,7 +610,7 @@ table.score.board th.rank, table.score.board td.rank { width: 9%; }
 .acc-btn { width: auto; margin: 0; padding: 7px 14px; font-size: 13px; }
 input.pw { width: 100%; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--gold); background: var(--card); color: var(--ink); }
 .code-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.code-box .code { font-family: var(--body); font-weight: 800; font-size: 26px; letter-spacing: .18em; }
+.code-box .code { font-family: var(--body); font-weight: 700; font-size: 17px; letter-spacing: .12em; }
 .code-box button { width: auto; margin: 0; padding: 10px 16px; color: var(--ink); background: transparent; border-color: var(--card-edge); box-shadow: none; }
 
 #rsum.bad { color: var(--lose); font-weight: 700; }
