@@ -653,20 +653,6 @@ window.refreshView = () => {
   const name = location.hash.replace(/^#/, '').split('/')[0];
   if (['', 'game', 'podium', 'stats', 'groups', 'group', 'claim', 'profile'].includes(name) && !document.querySelector('.overlay, .event-overlay')) route(true);
 };
-// First time the app is opened on a device: start from the shared data in seed.json
-// (the group, its saved games and therefore the leaderboard). After that the data lives on the device.
-async function loadSeedIfEmpty() {
-  if (window.FIREBASE_CONFIG) return; // cloud version: data comes from the group you log in to
-  if (localStorage.getItem(STORE_KEY) || localStorage.getItem(GROUP_KEY)) return;
-  try {
-    const res = await fetch('seed.json', { cache: 'no-store' });
-    if (!res.ok) return;
-    const seed = await res.json();
-    saveGroups(seed.groups || []);
-    saveGames(seed.games || []);
-    if (seed.activeGroup) setActiveGroup(seed.activeGroup);
-  } catch { /* offline or no seed file: start empty */ }
-}
 // When the scoring rules change, recalculate the points of every saved round from its inputs.
 const SCORING_VERSION = 2; // 2 = klør for all stik games, max 50 per opponent (rounds always sum to 0)
 function recalcIfRulesChanged() {
@@ -680,4 +666,4 @@ function recalcIfRulesChanged() {
   if (changed) saveGames(games);
   localStorage.setItem('whist4.scoringVersion', SCORING_VERSION);
 }
-loadSeedIfEmpty().then(() => { migrateGroups(); recalcIfRulesChanged(); route(); });
+migrateGroups(); recalcIfRulesChanged(); route();

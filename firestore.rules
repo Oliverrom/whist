@@ -1,44 +1,114 @@
 rules_version = '2';
 // Security rules for 4 Mands Whist.
-// Only members of a group (people who created it or joined with its code) can see and change
-// the group and its games. Paste this into Firebase console → Firestore Database → Rules → Publish.
+// Paste this into Firebase console → Firestore Database → Rules → Publish.
+//
+// Who can do what:
+//   - Nobody can read or write anything without being logged in.
+//   - Only members of a group (the creator + people who joined with its code) can see the group
+//     and its games. Groups and codes can never be listed – only looked up by their exact id.
+//   - Joining: a logged-in person may add ONLY themselves, and only with the group's exact code.
+//   - Leaving: a member may remove ONLY themselves.
+//   - Only the creator can delete the group or its code. Nobody can change the creator or the code.
+//   - Each member can only set their own "Du er …" (claims) entry.
+//   - Everything written is checked for type and size, so nobody can stuff the database.
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function groupDoc(groupId) { return get(/databases/$(database)/documents/groups/$(groupId)); }
     function isMember(groupId) {
-      return signedIn() &&
-        request.auth.uid in get(/databases/$(database)/documents/groups/$(groupId)).data.memberUids;
+      return signedIn() && exists(/databases/$(database)/documents/groups/$(groupId)) &&
+        uid() in groupDoc(groupId).data.memberUids;
+    }
+    function isCode(c) { return c is string && c.matches('^[A-Z0-9]{6}$'); }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // The group fields members may edit, with type and size limits.
+    function validGroupFields(d) {
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 60 &&
+        d.members is list && d.members.size() <= 40 &&
+        d.get('memberSince', {}) is map && d.get('memberSince', {}).size() <= 40 &&
+        d.get('claims', {}) is map && d.get('claims', {}).size() <= 40 &&
+        d.get('seasonStart', 0) is number &&
+        d.get('seasons', []) is list && d.get('seasons', []).size() <= 200;
+    }
+    // A member may only add/change/remove their own claim.
+    function ownClaimOnly() {
+      return request.resource.data.get('claims', {}).diff(resource.data.get('claims', {})).affectedKeys().hasOnly([uid()]);
     }
 
-    // Group codes: anyone logged in can look up a code they were given, to find the group.
+    // ---------- group codes: look up one code at a time, never list them ----------
     match /codes/{code} {
-      allow get: if signedIn();
-      allow create: if signedIn() && isMember(request.resource.data.groupId);
-      allow delete: if signedIn() && isMember(resource.data.groupId);
+      allow get: if signedIn() && isCode(code);
+      allow list: if false;
+      allow create: if signedIn() && isCode(code) &&
+        request.resource.data.keys().hasOnly(['groupId']) &&
+        request.resource.data.groupId is string &&
+        exists(/databases/$(database)/documents/groups/$(request.resource.data.groupId)) &&
+        groupDoc(request.resource.data.groupId).data.createdBy == uid() &&
+        groupDoc(request.resource.data.groupId).data.code == code;
+      allow update: if false;
+      allow delete: if signedIn() &&
+        (!exists(/databases/$(database)/documents/groups/$(resource.data.groupId)) ||
+         groupDoc(resource.data.groupId).data.createdBy == uid());
     }
 
+    // ---------- groups ----------
     match /groups/{groupId} {
-      allow read: if signedIn() && request.auth.uid in resource.data.memberUids;
-      allow create: if signedIn() && request.resource.data.memberUids == [request.auth.uid]
-                    && request.resource.data.createdBy == request.auth.uid;
-      // only the person who created the group can delete it
-      allow delete: if signedIn() && resource.data.createdBy == request.auth.uid;
+      allow get: if signedIn() && uid() in resource.data.memberUids;
+      // listing is only allowed as "the groups I am a member of"
+      allow list: if signedIn() && uid() in resource.data.memberUids;
+
+      allow create: if signedIn() &&
+        request.resource.data.keys().hasOnly(['name', 'members', 'memberUids', 'code', 'createdBy', 'createdAt',
+                                              'seasonStart', 'seasons', 'memberSince', 'claims']) &&
+        request.resource.data.memberUids == [uid()] &&
+        request.resource.data.createdBy == uid() &&
+        isCode(request.resource.data.code) &&
+        request.resource.data.createdAt is number &&
+        validGroupFields(request.resource.data) &&
+        request.resource.data.get('claims', {}).keys().hasOnly([uid()]);
+
+      allow delete: if signedIn() && resource.data.createdBy == uid();
+
       allow update: if signedIn() && (
-        // members can change anything except who created the group
-        (request.auth.uid in resource.data.memberUids &&
-         !request.resource.data.diff(resource.data).affectedKeys().hasAny(['createdBy'])) ||
-        // a non-member may only add themselves, and only when they send the group's code
-        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'joinCode']) &&
+        // 1) a member edits the group's contents (name, players, standings, their own claim)
+        (uid() in resource.data.memberUids &&
+         changed().hasOnly(['name', 'members', 'memberSince', 'claims', 'seasonStart', 'seasons']) &&
+         validGroupFields(request.resource.data) &&
+         ownClaimOnly()) ||
+        // 2) a member leaves: removes only themselves (the creator deletes the group instead)
+        (uid() in resource.data.memberUids && uid() != resource.data.createdBy &&
+         changed().hasOnly(['memberUids']) &&
+         request.resource.data.memberUids.toSet() == resource.data.memberUids.toSet().difference([uid()].toSet()) &&
+         request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1) ||
+        // 3) someone joins: adds only themselves, and only with the group's exact code
+        (!(uid() in resource.data.memberUids) &&
+         changed().hasOnly(['memberUids', 'joinCode']) &&
          request.resource.data.joinCode == resource.data.code &&
-         request.resource.data.memberUids.hasAll(resource.data.memberUids) &&
+         request.resource.data.memberUids.toSet() == resource.data.memberUids.toSet().union([uid()].toSet()) &&
          request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1 &&
-         request.auth.uid in request.resource.data.memberUids)
+         request.resource.data.memberUids.size() <= 40)
       );
 
+      // ---------- games in the group ----------
       match /games/{gameId} {
-        allow read, write: if isMember(groupId);
+        allow read, delete: if isMember(groupId);
+        allow create, update: if isMember(groupId) &&
+          request.resource.data.id == gameId &&
+          request.resource.data.groupId == groupId &&
+          request.resource.data.players is list &&
+          request.resource.data.players.size() >= 1 && request.resource.data.players.size() <= 20 &&
+          request.resource.data.get('rounds', []) is list &&
+          request.resource.data.get('rounds', []).size() <= 500 &&
+          request.resource.data.keys().size() <= 30;
       }
+    }
+
+    // everything else is closed
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

@@ -24,8 +24,17 @@ const cloud = (window.cloud = { enabled: !!cfg, ready: false, user: null });
 
 if (cfg) start();
 
-function start() {
+async function start() {
   const fb = initializeApp(cfg);
+  // App Check: Firebase only accepts requests from this app (not from scripts that copied the key).
+  // Turned on by setting window.APPCHECK_SITE_KEY (a reCAPTCHA v3 site key) in firebase-config.js.
+  if (window.APPCHECK_SITE_KEY) {
+    try {
+      if (['localhost', '127.0.0.1'].includes(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+      const { initializeAppCheck, ReCaptchaV3Provider } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js');
+      initializeAppCheck(fb, { provider: new ReCaptchaV3Provider(window.APPCHECK_SITE_KEY), isTokenAutoRefreshEnabled: true });
+    } catch (e) { console.error('App Check kunne ikke starte', e); }
+  }
   const auth = getAuth(fb);
   const db = initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 
@@ -92,6 +101,7 @@ function start() {
   }
   cloud.join = async rawCode => {
     const code = rawCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 6) throw new Error('Ukendt gruppekode');
     const snap = await getDoc(doc(db, 'codes', code));
     if (!snap.exists()) throw new Error('Ukendt gruppekode');
     const gid = snap.data().groupId;

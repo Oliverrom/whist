@@ -1,6 +1,9 @@
 // Firebase project for the shared (cloud) version of the app.
 // These values are not secret – access is controlled by the security rules in firestore.rules.
-// Set this to null to run the app locally on each device only (no login, no sharing).
+// App Check (reCAPTCHA v3 site key – also public). null = off.
+window.APPCHECK_SITE_KEY = null;
+
+// Set FIREBASE_CONFIG to null to run the app locally on each device only (no login, no sharing).
 window.FIREBASE_CONFIG = {
   apiKey: 'AIzaSyByUWCm4v2WPI-i-rjsFg_26fS8arpeAF8',
   authDomain: 'whist-d95ac.firebaseapp.com',

@@ -4,4 +4,4 @@ Installerbar web-app (PWA) til at holde styr på point i 4 mands whist: runder, 
 
 Åbn linket på telefonen i Chrome eller Samsung Internet og vælg **Installér / Føj til startskærm**.
 
-Data gemmes kun på den enkelte enhed. Første gang appen åbnes, starter den med dataene i `seed.json`.
+Man logger ind med Google eller e-mail. Delte grupper og spil gemmes i Firebase (Firestore) og synkroniseres live; adgang styres af `firestore.rules`. "Mit eget spil" gemmes kun på telefonen.

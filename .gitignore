@@ -1,1 +1,17 @@
+# Claude Code working files
 .claude/
+
+# Secrets must never be committed (the Firebase web config is public by design and stays in the repo)
+.env
+.env.*
+*.local
+*-firebase-adminsdk-*.json
+serviceAccount*.json
+*.pem
+*.key
+
+# Tool output
+node_modules/
+firebase-debug.log
+firestore-debug.log
+.firebase/
