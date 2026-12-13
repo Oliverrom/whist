@@ -104,6 +104,8 @@ function showPlayerSheet(g, i) {
   const streakTxt = st
     ? `${st.icon} ${st.kind === 'hot' ? 'Vundet' : 'Tabt'} ${st.n} i træk`
     : run > 0 ? `Vundet ${run} i træk` : run < 0 ? `Tabt ${-run} i træk` : 'Ingen stime';
+  const next = !g.endedAt && typeof nextSeated === 'function' ? nextSeated(g) : [];
+  const canDeal = next.length === 4 && next.includes(i) && dealerOf(g, g.rounds.length) !== i;
   const overlay = document.createElement('div');
   overlay.className = 'overlay sheet-overlay';
   // No fire/ice effects in here: the card stays clean, the streak is shown as a small label.
@@ -127,9 +129,11 @@ function showPlayerSheet(g, i) {
       <div><b>${fmt(s.best)}</b><span>største gevinst</span></div>
       <div><b>${s.worst}</b><span>største tab</span></div>
     </div>
+    ${canDeal ? `<button data-dealer>${esc(g.players[i])} giver næste runde</button>` : ''}
     <button class="primary" data-close>Luk</button>
   </div>`;
   overlay.addEventListener('click', e => {
+    if (e.target.closest('[data-dealer]')) { setDealer(g, i); updateGame(g); overlay.remove(); viewGame(g.id); return; }
     if (e.target === overlay || e.target.closest('[data-close]')) overlay.remove();
   });
   document.body.appendChild(overlay);
@@ -155,12 +159,96 @@ function roundEvents(g, before, after) {
   return ev;
 }
 
+// ---------- Settings: sound, vibration and pop-ups (each can be turned off under Indstillinger) ----------
+// Stored on this device only. Default: everything on.
+const SETTINGS = {
+  sound: { key: 'whist4.sound', label: 'Lyd', desc: 'Kortlyd ved ny runde, fanfare når et spil eller en sæson slutter, klokke ved nye trofæer' },
+  vibrate: { key: 'whist4.vibrate', label: 'Vibration', desc: 'Ved ny runde, 3 og 5 i træk, nye trofæer og når et spil eller en sæson slutter' },
+  popups: { key: 'whist4.popups', label: 'Pop-ups', desc: 'Varm/kold stime, nye arketyper og nye trofæer' },
+  notify: { key: 'whist4.notify', label: 'Notifikationer', desc: 'Ny runde, spil afsluttet, nyt trofæ og sæson afsluttet – når appen ligger i baggrunden', off: true },
+};
+// "off: true" = starts turned off (notifications need the phone's permission first)
+const settingOn = id => { const v = localStorage.getItem(SETTINGS[id].key); return SETTINGS[id].off ? v === 'on' : v !== 'off'; };
+function setSetting(id, on) { localStorage.setItem(SETTINGS[id].key, on ? 'on' : 'off'); }
+const soundOn = () => settingOn('sound');
+let audioCtx = null;
+// A short "card snap": two filtered noise bursts, made in the browser (no sound files).
+function cardSound() {
+  if (!soundOn()) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t = audioCtx.currentTime, len = 0.08;
+    const buf = audioCtx.createBuffer(1, Math.floor(audioCtx.sampleRate * len), audioCtx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let k = 0; k < d.length; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / d.length, 4);
+    const burst = (type, freq, gain, at) => {
+      const src = audioCtx.createBufferSource(); src.buffer = buf;
+      const f = audioCtx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = 0.8;
+      const g = audioCtx.createGain(); g.gain.value = gain;
+      src.connect(f).connect(g).connect(audioCtx.destination); src.start(t + at);
+    };
+    burst('bandpass', 2400, 0.55, 0);   // the snap
+    burst('lowpass', 1100, 0.35, 0.06); // the card landing
+  } catch (e) { /* no sound on this device */ }
+}
+function buzz(pattern) { if (settingOn('vibrate') && navigator.vibrate) navigator.vibrate(pattern); }
+
+// Small synthesized tones (no sound files). notes: [frequency Hz, start s, length s]
+function tones(notes, { type = 'triangle', vol = 0.18 } = {}) {
+  if (!soundOn()) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t0 = audioCtx.currentTime + 0.02;
+    notes.forEach(([f, at, len]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = type; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + at);
+      g.gain.exponentialRampToValueAtTime(vol, t0 + at + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+      o.connect(g).connect(audioCtx.destination); o.start(t0 + at); o.stop(t0 + at + len + 0.05);
+    });
+  } catch (e) { /* no sound */ }
+}
+// What each moment sounds and feels like
+const FEEDBACK = {
+  round:  () => { cardSound(); buzz(18); },
+  hot3:   () => { tones([[523, 0, .18], [659, .09, .18], [784, .18, .3]]); buzz([70, 50, 70]); },
+  hot5:   () => { tones([[523, 0, .15], [659, .08, .15], [784, .16, .15], [1047, .24, .45]]); buzz([70, 50, 70, 50, 160]); },
+  cold3:  () => { tones([[392, 0, .22], [330, .12, .22], [262, .24, .4]], { type: 'sine' }); buzz([70, 50, 70]); },
+  cold5:  () => { tones([[392, 0, .2], [330, .1, .2], [262, .2, .2], [196, .3, .55]], { type: 'sine' }); buzz([70, 50, 70, 50, 160]); },
+  trophy: () => { tones([[1319, 0, .5], [1568, .12, .7], [2093, .24, .9]], { type: 'sine', vol: .14 }); buzz([40, 40, 120]); },
+  arch:   () => { tones([[784, 0, .25], [988, .1, .35]], { type: 'sine', vol: .12 }); buzz(30); },
+  game:   () => { tones([[523, 0, .16], [659, .14, .16], [784, .28, .16], [1047, .42, .6], [784, .42, .6]]); buzz([80, 60, 80, 60, 220]); },
+  season: () => { tones([[392, 0, .2], [523, .18, .2], [659, .36, .2], [784, .54, .25], [1047, .8, .9], [659, .8, .9], [784, .8, .9]]); buzz([100, 60, 100, 60, 100, 60, 320]); },
+};
+function feedback(kind) { if (FEEDBACK[kind]) FEEDBACK[kind](); }
+
+const eventQueue = [];
+let eventShowing = false;
 function showEvents(list) {
   if (!list.length) return;
-  const [e, ...rest] = list;
+  eventQueue.push(...list);
+  if (!eventShowing) nextEvent();
+}
+function nextEvent() {
+  const e = eventQueue.shift();
+  if (!e) { eventShowing = false; return; }
+  eventShowing = true;
+  // sound + vibration even when pop-ups are off
+  feedback(e.kind === 'fire' ? (e.n === 5 ? 'hot5' : 'hot3') : e.kind === 'ice' ? (e.n === 5 ? 'cold5' : 'cold3') : e.kind);
+  if (!settingOn('popups')) return setTimeout(nextEvent, 900);
   const overlay = document.createElement('div');
   overlay.className = `event-overlay ev-${e.kind}`;
-  overlay.innerHTML = e.kind === 'arch'
+  overlay.innerHTML = e.kind === 'trophy'
+    ? `<div class="event-box streak-card trophy-card">
+        <div class="sc-medal"><span>${e.icon}</span></div>
+        <div class="sc-kicker">Nyt trofæ</div>
+        <div class="event-title">${e.title}</div>
+        <div class="event-sub">${e.sub}</div>
+      </div>`
+    : e.kind === 'arch'
     ? `<div class="event-box">
         <div class="event-kicker">Ny arketype!</div>
         ${archCard(e.arch, e.holder, 'big reveal')}
@@ -176,9 +264,9 @@ function showEvents(list) {
   const close = () => {
     if (!overlay.isConnected) return;
     overlay.classList.add('leaving');
-    setTimeout(() => { overlay.remove(); showEvents(rest); }, 250);
+    setTimeout(() => { overlay.remove(); nextEvent(); }, 250);
   };
   overlay.addEventListener('click', close);
   document.body.appendChild(overlay);
-  setTimeout(close, e.kind === 'arch' ? 3200 : 1800);
+  setTimeout(close, e.kind === 'arch' || e.kind === 'trophy' ? 3200 : 1800);
 }

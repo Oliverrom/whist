@@ -754,3 +754,155 @@ body::before { position: absolute; }
   .game-grid .g-btns .home-inline { display: block; }
   .game-grid .g-home { display: none; }
 }
+
+/* ---- Edit an old round ---- */
+table.score.editable tr[data-edit] { cursor: pointer; }
+table.score.editable tr[data-edit]:hover td, table.score.editable tr[data-edit]:active td { background: rgba(243, 215, 126, .08); }
+.edit-hint { margin-top: -6px; }
+/* ---- Dealer ---- */
+.felt-sub { font-size: 12px; font-weight: 700; color: var(--muted); margin-top: 2px; letter-spacing: .02em; }
+.pl-tag.deal { background: var(--gold); color: #2a1c05; padding: 1px 6px; border-radius: 999px; }
+.dealer-line { margin-top: -6px; }
+
+/* ---- Score graph ---- */
+.chart { padding: 12px 10px 10px; margin: 10px 0; border-radius: 14px; background: rgba(0,0,0,.18); border: 1px solid rgba(224,190,98,.28); }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .grid { stroke: rgba(255,255,255,.08); stroke-width: 1; }
+.chart .zero { stroke: rgba(243,215,126,.45); stroke-width: 1.2; stroke-dasharray: 4 4; }
+.chart .ylab, .chart .xlab { fill: var(--muted); font-size: 12px; font-family: var(--body); }
+.chart .ylab { text-anchor: end; }
+.chart .xlab { text-anchor: middle; }
+.chart .line { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chart-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; margin-top: 8px; font-size: 13px; font-weight: 600; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend i { width: 12px; height: 4px; border-radius: 2px; display: inline-block; }
+
+/* ---- Seasons ---- */
+.season-tabs { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 4px 0 14px; }
+.season-tabs button { width: auto; margin: 0; padding: 8px 14px; font-size: 14px; }
+.season-tabs button.on { background: linear-gradient(135deg, #f6df92, #d9ac4a); color: #2a1c05; border-color: transparent; }
+/* ---- Records ---- */
+.records { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
+.record, .award {
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 12px 10px;
+  border-radius: 14px; background: linear-gradient(180deg, #fffaf0, var(--card)); color: var(--ink);
+  border: 1px solid var(--card-edge); box-shadow: 0 6px 16px rgba(0,0,0,.35);
+}
+.rec-icon, .aw-icon { font-size: 26px; line-height: 1.1; }
+.rec-title, .aw-title { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-soft); }
+.rec-val { font-family: var(--display); font-size: 22px; }
+.rec-name, .aw-name { font-weight: 700; }
+.rec-sub, .award small { color: var(--ink-soft); font-size: 12px; }
+/* ---- Head-to-head ---- */
+.h2h { padding: 14px; border-radius: 14px; background: rgba(0,0,0,.18); border: 1px solid rgba(224,190,98,.28); margin: 10px 0; }
+.h2h-pick { display: flex; align-items: center; gap: 10px; }
+.h2h-pick select { flex: 1; min-width: 0; margin: 0; }
+.h2h-pick span { color: var(--muted); font-weight: 700; }
+.h2h-score { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 16px 0 4px; font-weight: 800; }
+.h2h-score span { flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.h2h-score b { font-family: var(--display); font-size: 34px; color: var(--gold-1); }
+.h2h-rows { display: grid; gap: 8px; margin-top: 10px; }
+.h2h-rows > div { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.04); }
+.h2h-rows span { color: var(--muted); font-weight: 600; }
+.h2h-rows b { text-align: right; }
+.h2h-rows small { grid-column: 1 / -1; color: var(--muted); opacity: .75; font-size: 12px; }
+/* ---- Season ceremony ---- */
+.season-overlay { align-items: flex-start; overflow-y: auto; padding: 20px 14px; }
+.season-sheet {
+  width: 100%; max-width: 560px; margin: auto; padding: 22px 18px; border-radius: 22px; text-align: center;
+  background: radial-gradient(120% 60% at 50% 0%, #1d5c41, #0c2c1f 70%); border: 1px solid rgba(224,190,98,.55);
+  box-shadow: 0 0 0 4px rgba(12,44,31,.9), 0 0 0 5px rgba(224,190,98,.28), 0 24px 60px rgba(0,0,0,.55);
+  animation: streak-in .4s cubic-bezier(.2,1.3,.4,1) both;
+}
+.season-sheet h2 { text-align: left; }
+.awards { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 10px 0; }
+.awards.small { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.awards.small .award { padding: 10px 8px; }
+
+/* ---- Offline bar ---- */
+.netbar {
+  position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;
+  max-width: calc(100% - 28px); width: max-content; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; text-align: center;
+  box-shadow: 0 10px 30px rgba(0,0,0,.45); animation: netbar-in .3s ease-out both;
+}
+.netbar.off { background: #3a2a10; color: #ffe2a3; border: 1px solid rgba(243,215,126,.5); }
+.netbar.sync { background: #10324a; color: #d8efff; border: 1px solid rgba(124,196,255,.5); }
+.netbar.ok { background: #14462f; color: #c9f5d5; border: 1px solid rgba(120,220,150,.5); }
+@keyframes netbar-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.h2h-pick select {
+  appearance: none; -webkit-appearance: none; font: inherit; font-weight: 700; font-size: 15px;
+  padding: 11px 34px 11px 14px; border-radius: 12px; border: 1px solid var(--gold); color: var(--ink);
+  background: linear-gradient(180deg, #fffaf0, var(--card)) padding-box;
+  background-image: linear-gradient(45deg, transparent 50%, #6b5a35 50%), linear-gradient(135deg, #6b5a35 50%, transparent 50%), linear-gradient(180deg, #fffaf0, var(--card));
+  background-position: calc(100% - 18px) 52%, calc(100% - 12px) 52%, 0 0;
+  background-size: 6px 6px, 6px 6px, 100% 100%; background-repeat: no-repeat;
+}
+
+/* ---- Records & awards: one clean list ---- */
+.honors { margin: 10px 0; border-radius: 14px; overflow: hidden; background: rgba(0,0,0,.18); border: 1px solid rgba(224,190,98,.28); }
+.honor { display: grid; grid-template-columns: 28px 1fr auto; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; }
+.honor + .honor { border-top: 1px solid rgba(224,190,98,.14); }
+.hn-icon { font-size: 22px; line-height: 1; text-align: center; }
+.hn-text { display: flex; flex-direction: column; min-width: 0; }
+.hn-title { font-size: 14px; font-weight: 700; color: var(--cream); }
+.hn-who { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hn-who b { color: var(--text); font-weight: 700; }
+.hn-val { font-family: var(--body); font-weight: 800; font-size: 15px; color: var(--gold-1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hn-title { font-family: var(--body); }
+
+/* edit icon on each round row */
+.score .edit-col { width: 28px; padding-left: 0; padding-right: 4px; text-align: center; }
+.edit-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px;
+  color: var(--gold-1); background: rgba(243,215,126,.10); border: 1px solid rgba(243,215,126,.35); vertical-align: middle; }
+table.score.editable tr[data-edit]:hover .edit-ic { background: rgba(243,215,126,.28); }
+.h2h-cap { text-align: center; color: var(--muted); font-size: 12px; margin: 0 0 4px; }
+
+/* ---- Install card ---- */
+.install-card { position: relative; display: flex; align-items: center; gap: 12px; margin: 14px 0 4px; padding: 12px 40px 12px 14px;
+  border-radius: 14px; background: rgba(0,0,0,.2); border: 1px solid rgba(224,190,98,.35); }
+.install-card .ic-icon { font-size: 26px; }
+.install-card .ic-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.install-card .ic-text small { color: var(--muted); font-size: 13px; }
+.install-card #installbtn { width: auto; margin: 0; padding: 9px 14px; font-size: 13px; }
+.install-card .ic-x { position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0; margin: 0; font-size: 13px; border-radius: 50%; }
+/* ---- Sound setting ---- */
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 14px; border-radius: 14px;
+  background: rgba(0,0,0,.18); border: 1px solid rgba(224,190,98,.28); }
+.setting-row span { color: var(--text); font-size: 14px; }
+.setting-row .toggle { width: auto; min-width: 70px; margin: 0; padding: 8px 14px; }
+.setting-row .toggle.on { background: linear-gradient(135deg, #f6df92, #d9ac4a); color: #2a1c05; border-color: transparent; }
+/* ---- Trophies ---- */
+.h2-count { font-size: 12px; color: var(--muted); letter-spacing: .05em; margin-left: 6px; }
+.trophies { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 10px 0 6px; }
+.trophy-tile { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 3px; padding: 12px 10px;
+  border-radius: 14px; background: rgba(0,0,0,.18); border: 1px solid rgba(255,255,255,.08); color: var(--muted); }
+.trophy-tile .tt-icon { font-size: 28px; filter: grayscale(1); opacity: .45; }
+.trophy-tile b { font-size: 14px; color: var(--text); opacity: .7; }
+.trophy-tile small { font-size: 12px; line-height: 1.3; }
+.trophy-tile.won { background: linear-gradient(180deg, #fffaf0, var(--card)); border-color: var(--card-edge); color: var(--ink-soft);
+  box-shadow: 0 6px 16px rgba(0,0,0,.35); }
+.trophy-tile.won .tt-icon { filter: none; opacity: 1; }
+.trophy-tile.won b { color: var(--ink); opacity: 1; }
+.tt-bar { width: 80%; height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; margin-top: 4px; }
+.tt-bar i { display: block; height: 100%; background: var(--gold); border-radius: 3px; }
+.tt-num { font-size: 11px; font-weight: 700; }
+
+/* ---- Settings page ---- */
+.settings { display: grid; gap: 10px; margin: 14px 0; }
+.settings .setting-row { align-items: center; }
+.st-text { display: flex; flex-direction: column; gap: 2px; }
+.st-text b { color: var(--cream); font-size: 15px; }
+.st-text small { color: var(--muted); font-size: 13px; }
+.acc-right { display: inline-flex; gap: 8px; align-items: center; }
+.acc-gear { display: inline-flex; align-items: center; justify-content: center; font-size: 15px; line-height: 1; padding: 0 12px; align-self: stretch; }
+.acc-right { align-self: stretch; align-items: stretch; }
+.acc-right .acc-btn { display: inline-flex; align-items: center; }
+.install-card { flex-wrap: wrap; }
+.install-card .ic-text b { font-size: 15px; }
+.install-card #installbtn { flex-basis: 100%; width: 100%; margin-top: 4px; padding: 10px 14px; }
+/* Takstoversigt sits at the end of the home page (scrolls with the content) */
+.page-end { margin-top: 28px; }
+.page-end button { max-width: 480px; margin: 0 auto; }
+
+/* Trophy pop-up: same card as the streak card, gold medal */
+.trophy-card .sc-medal { background: radial-gradient(circle at 35% 30%, #fff6d6, #f1cf72 45%, #b98a2c); }

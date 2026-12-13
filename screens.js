@@ -21,6 +21,7 @@ function viewHome() {
       <button class="primary" data-go="#new">Nyt spil</button>
       ${isShared() ? '<button data-go="#join">Tilslut spil</button>' : ''}
     </div>
+    ${installCard()}
     ${ongoing.length ? `<h2>Igangværende spil</h2>${ongoing.map(g => gameItem(g, label(g))).join('')}` : ''}
 
     <h2>Dine grupper</h2>
@@ -29,8 +30,9 @@ function viewHome() {
         <span class="gi-arrow">›</span>
       </div>`).join('') || '<p class="hint">Ingen grupper endnu.</p>'}
     ${own.length ? `<h2>Mine egne spil</h2>${own.map(g => gameItem(g)).join('')}` : ''}
-    <div class="bottom-bar"><button data-go="#table">Takstoversigt</button></div>
+    <div class="page-end"><button data-go="#table">Takstoversigt</button></div>
   `;
+  bindInstallCard();
 }
 
 // ---------- Tilslut spil (join a shared game/group with its code) ----------
@@ -465,8 +467,43 @@ function accountBar() {
   const name = cloud.user.displayName || cloud.user.email || 'Logget ind';
   return `<div class="account-bar">
     <button class="acc-profile" data-go="#profile"><span class="acc-avatar">${esc(initials(name))}</span><span class="acc-name">${esc(name)}</span></button>
-    <button class="acc-btn" id="logout">Log ud</button>
+    <span class="acc-right"><button class="acc-btn acc-gear" data-go="#settings" aria-label="Indstillinger" title="Indstillinger">⚙</button>
+    <button class="acc-btn" id="logout">Log ud</button></span>
   </div>`;
+}
+
+// ---------- Settings ----------
+function viewSettings() {
+  app.innerHTML = `
+    <h1>Indstillinger</h1>
+    <p class="sub">Gælder kun på denne telefon</p>
+    <div class="settings">${Object.entries(SETTINGS).map(([id, s]) => `<div class="setting-row">
+      <span class="st-text"><b>${s.label}</b><small>${s.desc}</small></span>
+      <button class="toggle ${settingOn(id) ? 'on' : ''}" data-setting="${id}" aria-pressed="${settingOn(id)}">${settingOn(id) ? 'Til' : 'Fra'}</button>
+    </div>`).join('')}</div>
+    <button class="ghost" id="settingsback">Tilbage</button>
+  `;
+  app.querySelectorAll('[data-setting]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.setting;
+    if (id === 'notify' && !settingOn('notify')) { // turning on: ask the phone for permission first
+      const res = await askNotifyPermission();
+      if (res !== 'granted') return showMessage(res === 'unsupported'
+        ? (isIOS ? 'På iPhone virker notifikationer kun, når appen er føjet til hjemmeskærmen. Åbn den derfra og prøv igen.' : 'Denne browser understøtter ikke notifikationer.')
+        : isIOS
+          ? 'Notifikationer er slået fra. Åbn iPhonens Indstillinger → Notifikationer → Whist, slå "Tillad notifikationer" til og prøv igen.'
+          : isStandalone()
+            ? 'Notifikationer er slået fra. Hold fingeren på Whist-ikonet → ⓘ Appinfo → Notifikationer, slå dem til og prøv igen.'
+            : 'Notifikationer er blokeret. Tryk på ikonet til venstre for adressen → Tilladelser → Notifikationer → Tillad, og prøv igen.');
+      setSetting('notify', true);
+      showNotice('Notifikationer er slået til', 'Sådan ser de ud, når en anden taster en runde.');
+      return viewSettings();
+    }
+    setSetting(id, !settingOn(id));
+    if (id === 'sound' && settingOn('sound')) cardSound();      // let you hear it
+    if (id === 'vibrate' && settingOn('vibrate')) buzz([70, 50, 70]); // and feel it
+    viewSettings();
+  });
+  document.getElementById('settingsback').onclick = () => history.length > 1 ? history.back() : go('#');
 }
 const initials = n => n.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') || '?';
 
@@ -512,6 +549,8 @@ function viewProfile() {
       <p class="hint">Alle dine spil – både i grupperne og dine egne. Kr betalt er fra afsluttede spil i grupperne. Arketyperne sammenligner din stil med dem, du har spillet med.</p>`
     : '<p class="hint">Når du har spillet, dukker dine tal op her. Vælg nedenfor, hvem du er i dine grupper.</p>'}
 
+    ${trophiesHtml(me)}
+
     <h2>Dine grupper</h2>
     ${shared.map(g => {
       const mine = (g.claims || {})[u.uid] || '';
@@ -537,6 +576,7 @@ function viewProfile() {
     <button class="danger" id="logout">Log ud</button>
     <button class="ghost" data-go="#">Tilbage</button>
   `;
+
   app.querySelectorAll('[data-claimgroup]').forEach(sel => sel.onchange = () => {
     if (sel.value) setClaim(sel.dataset.claimgroup, sel.value);
     viewProfile();
@@ -564,7 +604,7 @@ function viewLogin() {
   app.innerHTML = `
     ${logoSvg()}
     <h1>${signup ? 'Opret konto' : 'Log ind'}</h1>
-    <p class="sub">Så gemmes jeres spil i skyen, og hele gruppen kan følge med og taste runder.</p>
+    <p class="sub">Saml bordet, gem spillene og følg stillingen live.</p>
     <button class="primary" id="google">Fortsæt med Google</button>
     <h2>Eller med e-mail</h2>
     ${signup ? '<input type="text" id="lname" placeholder="Dit navn" autocomplete="name">' : ''}

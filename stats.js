@@ -60,7 +60,7 @@ function emptyStats(name) {
     calls: 0, callWins: 0, lostCalls: 0, bidSum: 0, bidCount: 0, exact: 0, over: 0, solo: 0, soloWins: 0,
     partner: 0, partnerWins: 0, defRounds: 0, defWins: 0, bigBreaks: 0,
     best: 0, worst: 0, hot: 0, cold: 0,
-    bidSq: 0, typeCount: 0, types: {}, comebacks: 0,
+    bidSq: 0, typeCount: 0, types: {}, comebacks: 0, solCalls: 0, solWins: 0, maxBidWon: 0,
   };
 }
 
@@ -100,8 +100,10 @@ function addGame(g, statOf) {
         s.bidSum += r.bid; s.bidCount++; s.bidSq += r.bid * r.bid;
         if (r.stik === r.bid) s.exact++;
         if (r.stik > r.bid) s.over += r.stik - r.bid; // extra stik over the bid
+        if (won) s.maxBidWon = Math.max(s.maxBidWon, r.bid);
       }
       if (r.callers.length === 1 || r.multi) { s.solo++; if (won) s.soloWins++; }
+      if (!gt.table) { s.solCalls++; if (won) s.solWins++; }
       if (!s.types[r.type]) { s.types[r.type] = true; s.typeCount++; }
     });
     partners.forEach(i => { const s = statOf(i); s.partner++; if (won) s.partnerWins++; });
@@ -210,19 +212,25 @@ function gameLive(g) {
 }
 
 // ---------- Group stats (Leaderboard) ----------
-// Player stats, points and archetypes: ALL the group's games (all time).
-// Money ("Stilling"): only finished games since the last reset (group.seasonStart).
+// A season is a series of games. The money is only settled when the season is ended ("Afslut sæson"):
+// then the standings, podium and awards are saved in group.seasons and a new season starts
+// (group.seasonStart). Stats can be seen per season and for all seasons together.
 // For every finished game each player pays 75 kr + their negative score; a group member who
 // wasn't in it is charged the average of what the players paid.
-function allStats(group) {
-  const since = group.seasonStart || 0;
-  const games = loadGames().filter(g => g.groupId === group.id).sort((a, b) => a.createdAt - b.createdAt);
+function seasonList(group) {
+  const list = (group.seasons || []).map((x, k) => ({ key: 's' + k, no: k + 1, from: x.from || 0, to: x.to, saved: x }));
+  list.push({ key: 'now', no: list.length + 1, from: group.seasonStart || 0, to: Infinity, current: true });
+  return list;
+}
+
+function allStats(group, from = 0, to = Infinity) {
+  const games = loadGames().filter(g => g.groupId === group.id && g.createdAt >= from && g.createdAt < to)
+    .sort((a, b) => a.createdAt - b.createdAt);
   const P = new Map();
   const get = name => {
     const k = playerKey(name);
     if (!P.has(k)) P.set(k, Object.assign(emptyStats(name.trim()), {
-      paid: 0, paidGames: 0, absent: 0, seasonPts: 0, // current period (money)
-      finished: 0, allAbsent: 0,                       // all time
+      paid: 0, paidGames: 0, absent: 0, moneyPts: 0, finished: 0, gameLosses: 0,
     }));
     return P.get(k);
   };
@@ -232,25 +240,25 @@ function allStats(group) {
     addGame(g, i => get(g.players[i]));
     if (g.finalScores) g.players.forEach((p, i) => { get(p).pts += g.finalScores[i]; }); // entered result: points only
     if (!g.endedAt || (!g.rounds.length && !g.finalScores)) return;
-    ranking(g).filter(x => x.place === 1).forEach(x => get(x.name).gameWins++);
+    const rk = ranking(g);
+    rk.filter(x => x.place === 1).forEach(x => get(x.name).gameWins++);
+    const lastPlace = Math.max(...rk.map(x => x.place));
+    if (lastPlace > 1) rk.filter(x => x.place === lastPlace).forEach(x => get(x.name).gameLosses++); // ended last
     // members who weren't in this game – but only if they were in the group when it was played
     const since = m => (group.memberSince || {})[m] || 0;
     const absentees = group.members.filter(m => !g.players.some(p => sameName(p, m)) && since(m) <= g.createdAt);
-    g.players.forEach(p => get(p).finished++);
-    absentees.forEach(m => get(m).allAbsent++);
-    if (g.createdAt < since) return; // before the last reset: counts in stats, not in the money
     const t = totals(g);
     const pay = t.map(payment);
-    g.players.forEach((p, i) => { const s = get(p); s.paid += pay[i]; s.paidGames++; s.seasonPts += t[i]; });
+    g.players.forEach((p, i) => { const x = get(p); x.finished++; x.paid += pay[i]; x.paidGames++; x.moneyPts += t[i]; });
     const avg = pay.reduce((a, b) => a + b, 0) / pay.length;
-    absentees.forEach(m => { const s = get(m); s.paid += avg; s.absent++; });
+    absentees.forEach(m => { const x = get(m); x.paid += avg; x.absent++; });
   });
-  return { players: [...P.values()], games, since };
+  return { players: [...P.values()], games };
 }
 
 const shortDate = ts => new Date(ts).toLocaleDateString('da-DK', { day: 'numeric', month: 'short', year: 'numeric' });
 
-// The money table for a list of players (current period or a saved one).
+// The money table for a list of players (current season or a saved one).
 function standingsTable(rows) {
   const sorted = rows.slice().sort((a, b) => b.paid - a.paid || a.pts - b.pts);
   const better = (x, p) => Math.round(x.paid) > Math.round(p.paid) || (Math.round(x.paid) === Math.round(p.paid) && x.pts < p.pts);
@@ -267,41 +275,198 @@ function standingsTable(rows) {
     <tr class="total"><td></td><td class="pname-col">I alt</td><td><b>${sorted.reduce((s, p) => s + Math.round(p.paid), 0)} kr</b></td><td>${fmt(sorted.reduce((s, p) => s + p.pts, 0))}</td><td></td></tr>
   </table></div>`;
 }
+const moneyRows = players => players.filter(p => p.paidGames > 0 || p.absent > 0)
+  .map(p => ({ name: p.name, paid: Math.round(p.paid), pts: p.moneyPts, games: p.paidGames, absent: p.absent }));
 
+// ---------- Records ----------
+function recordsHtml(games, players) {
+  const done = games.filter(g => g.endedAt && (g.rounds.length || g.finalScores));
+  let hi = null, lo = null, big = null;
+  done.forEach(g => totals(g).forEach((v, i) => {
+    if (!hi || v > hi.v) hi = { v, name: g.players[i], at: g.createdAt };
+    if (!lo || v < lo.v) lo = { v, name: g.players[i], at: g.createdAt };
+  }));
+  games.forEach(g => g.rounds.forEach(r => r.points.forEach((v, i) => {
+    if (seatedOf(r).includes(i) && (!big || v > big.v)) big = { v, name: g.players[i], at: g.createdAt, label: roundLabel(r) };
+  })));
+  const top = (key, min = 1) => {
+    const p = players.filter(x => x[key] >= min).sort((a, b) => b[key] - a[key])[0];
+    return p ? { v: p[key], name: p.name } : null;
+  };
+  const hot = top('hot', 2), cold = top('cold', 2), wins = top('gameWins'), losses = top('gameLosses');
+  const items = [
+    hi && { icon: '🏆', title: 'Højeste score i ét spil', v: fmt(hi.v), name: hi.name, sub: shortDate(hi.at) },
+    lo && lo.v < 0 && { icon: '🕳️', title: 'Laveste score i ét spil', v: fmt(lo.v), name: lo.name, sub: shortDate(lo.at) },
+    big && big.v > 0 && { icon: '💥', title: 'Største enkeltrunde', v: fmt(big.v), name: big.name, sub: big.label },
+    hot && { icon: '🔥', title: 'Længste vinderstime', v: `${hot.v} i træk`, name: hot.name },
+    cold && { icon: '🧊', title: 'Længste taberstime', v: `${cold.v} i træk`, name: cold.name },
+    wins && { icon: '🥇', title: 'Flest vundne spil', v: wins.v, name: wins.name },
+    losses && { icon: '🪦', title: 'Flest tabte spil', v: losses.v, name: losses.name },
+  ].filter(Boolean);
+  if (!items.length) return '<p class="hint">Rekorderne dukker op, når der er spillet nogle runder.</p>';
+  return honorList(items.map(x => ({ icon: x.icon, title: x.title, value: x.v, who: x.name, sub: x.sub })));
+}
+
+// One clean list row per record/award: icon · title · who (+ detail) · value
+function honorList(items) {
+  return `<div class="honors">${items.map(x => `<div class="honor">
+    <span class="hn-icon">${x.icon}</span>
+    <span class="hn-text"><span class="hn-title">${x.title}</span>
+      <span class="hn-who"><b>${esc(x.who)}</b>${x.sub ? ` · ${esc(String(x.sub))}` : ''}</span></span>
+    <span class="hn-val">${esc(String(x.value))}</span>
+  </div>`).join('')}</div>`;
+}
+const awardList = awards => honorList(awards.map(a => ({ icon: a.icon, title: a.title, value: a.value, who: a.name })));
+
+// ---------- Head-to-head ----------
+function h2hStats(games, a, b) {
+  const r = { games: 0, aAbove: 0, bAbove: 0, together: 0, togetherWon: 0, against: 0, aBeat: 0, bBeat: 0 };
+  games.forEach(g => {
+    const ia = g.players.findIndex(p => sameName(p, a)), ib = g.players.findIndex(p => sameName(p, b));
+    if (ia < 0 || ib < 0) return;
+    if (g.endedAt && (g.rounds.length || g.finalScores)) {
+      const t = totals(g);
+      r.games++;
+      if (t[ia] > t[ib]) r.aAbove++; else if (t[ib] > t[ia]) r.bAbove++;
+    }
+    g.rounds.forEach(x => {
+      const seated = seatedOf(x);
+      if (!seated.includes(ia) || !seated.includes(ib)) return;
+      const ca = x.callers.includes(ia), cb = x.callers.includes(ib);
+      if (ca && cb) { if (!x.multi) { r.together++; if (callerWon(x)) r.togetherWon++; } return; }
+      if (ca === cb) return; // both defended
+      const caller = ca ? ia : ib;
+      const won = x.multi ? x.winners.includes(caller) : callerWon(x);
+      r.against++;
+      if (ca ? won : !won) r.aBeat++; else r.bBeat++;
+    });
+  });
+  return r;
+}
+function h2hHtml(games, a, b) {
+  if (!a || !b || sameName(a, b)) return '<p class="hint">Vælg to forskellige spillere.</p>';
+  const r = h2hStats(games, a, b);
+  if (!r.games && !r.against && !r.together) return `<p class="hint">${esc(a)} og ${esc(b)} har ikke spillet sammen endnu.</p>`;
+  return `${r.games ? `<div class="h2h-score"><span>${esc(a)}</span><b>${r.aAbove} – ${r.bAbove}</b><span>${esc(b)}</span></div>
+    <p class="h2h-cap">bedst placeret i ${r.games} fælles spil</p>` : ''}
+    <div class="h2h-rows">
+      <div><span>Mod hinanden</span><b>${r.against ? `${esc(a)} ${r.aBeat} · ${esc(b)} ${r.bBeat}` : '–'}</b></div>
+      <div><span>Som makkere</span><b>${r.together ? `${r.togetherWon} af ${r.together} vundet (${pct(r.togetherWon, r.together)}%)` : '–'}</b></div>
+    </div>`;
+}
+
+// ---------- Season end: podium + awards ----------
+function seasonAwards(players) {
+  const pick = (key, min, value, title, icon, desc) => {
+    const p = players.filter(x => x[key] >= min).sort((a, b) => b[key] - a[key])[0];
+    return p ? { icon, title, name: p.name, value: value(p), desc } : null;
+  };
+  const callers = players.filter(p => p.calls >= 5).map(p => Object.assign(p, { callPct: pct(p.callWins, p.calls) }));
+  return [
+    pick('comebacks', 1, p => `${p.comebacks} comeback${p.comebacks > 1 ? 's' : ''}`, 'Største comeback', '👑', 'Lå sidst, men endte i plus'),
+    pick('solWins', 1, p => `${p.solWins} sol vundet`, 'Sol-mester', '☀️', 'Flest vundne sol-spil'),
+    pick('hot', 3, p => `${p.hot} i træk`, 'Længste stime', '🔥', 'Flest vundne runder i træk'),
+    pick('gameWins', 1, p => `${p.gameWins} spil vundet`, 'Flest sejre', '🥇', 'Vandt flest spil'),
+    callers.length ? (x => ({ icon: '🎯', title: 'Skarpeste melder', name: x.name, value: `${x.callPct}% vundet`, desc: 'Bedst til at vinde sine meldinger' }))(callers.sort((a, b) => b.callPct - a.callPct)[0]) : null,
+    pick('paid', 1, p => kr(p.paid), 'Sæsonens sponsor', '💸', 'Har betalt mest i puljen'),
+  ].filter(Boolean);
+}
+function seasonPodium(players) {
+  return players.filter(p => p.finished > 0).sort((a, b) => b.moneyPts - a.moneyPts).slice(0, 3)
+    .map(p => ({ name: p.name, pts: p.moneyPts }));
+}
+function showSeasonCeremony(season, no) {
+  const medal = ['🥇', '🥈', '🥉'];
+  const pod = season.podium || [];
+  const step = (pos, x) => x ? `<div class="step p${pos}">
+      <div class="medal">${medal[pos - 1]}</div>
+      <div class="pname">${esc(x.name)}</div>
+      <div class="ppts">${fmt(x.pts)}</div>
+      <div class="chipstack"><div class="chip-top"><span>${pos}</span></div></div>
+    </div>` : '<div class="step"></div>';
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay season-overlay';
+  overlay.innerHTML = `<div class="season-sheet">
+    <div class="sc-kicker">Sæson ${no} er slut</div>
+    <h1>Sæsonens vinder</h1>
+    <p class="sub">${season.from ? shortDate(season.from) : 'Start'} – ${shortDate(season.to)} · ${season.games} spil</p>
+    ${pod.length ? `<div class="podium-stage"><div class="spotlight"></div>
+      <div class="podium">${step(2, pod[1])}${step(1, pod[0])}${step(3, pod[2])}</div><div class="podium-rail"></div></div>` : ''}
+    ${(season.awards || []).length ? `<h2>Kåringer</h2>${awardList(season.awards)}` : ''}
+    <h2>Afregning</h2>
+    ${standingsTable(season.standings || [])}
+    <p class="hint">Kr = ${BUY_IN} kr indskud pr. spil + minuspoint.</p>
+    <button class="primary" data-close>Luk</button>
+  </div>`;
+  overlay.addEventListener('click', e => { if (e.target === overlay || e.target.closest('[data-close]')) overlay.remove(); });
+  document.body.appendChild(overlay);
+  setTimeout(() => celebrate('season'), 500);
+}
+
+// ---------- Leaderboard screen ----------
+let statsScope = {}; // group id -> 'now' | 's0', 's1', … | 'all'
+let h2hPick = {};
 function viewStats(id) {
   const group = loadGroups().find(g => g.id === id) || activeGroup();
   if (!group) return go('#');
   setActiveGroup(group.id);
-  const { players, games, since } = allStats(group);
-  const periodGames = games.filter(g => g.endedAt && g.createdAt >= since).length;
-  // Money table: members + anyone with a finished game in this period
-  const period = players.filter(p => p.paidGames > 0 || p.absent > 0)
-    .map(p => ({ name: p.name, paid: p.paid, pts: p.seasonPts, games: p.paidGames, absent: p.absent }));
-  // Player cards: everyone with any game ever (all time)
-  const everyone = players.filter(p => p.rounds > 0 || p.finished > 0 || p.allAbsent > 0)
-    .sort((a, b) => b.pts - a.pts);
+  const seasons = seasonList(group);
+  const current = seasons[seasons.length - 1];
+  const scopeKey = statsScope[group.id] && (statsScope[group.id] === 'all' || seasons.some(x => x.key === statsScope[group.id])) ? statsScope[group.id] : 'now';
+  const scope = scopeKey === 'all' ? { key: 'all', from: 0, to: Infinity } : seasons.find(x => x.key === scopeKey);
+  const { players, games } = allStats(group, scope.from, scope.to);
+  const finishedGames = games.filter(g => g.endedAt && (g.rounds.length || g.finalScores)).length;
+  const rows = moneyRows(players);
+  // Player cards: everyone with a game in this scope
+  const everyone = players.filter(p => p.rounds > 0 || p.finished > 0 || p.absent > 0).sort((a, b) => b.pts - a.pts);
   const arch = styleArchetypes(everyone.filter(p => p.rounds > 0));
-  const seasons = (group.seasons || []).slice().reverse();
+  const scopeName = scope.key === 'all' ? 'alle sæsoner' : `sæson ${scope.no}`;
+  const range = x => `${x.from ? shortDate(x.from) : 'start'} – ${x.current ? 'nu' : shortDate(x.to)}`;
+  const names = everyone.filter(p => p.rounds > 0 || p.finished > 0).map(p => p.name);
+  const pick = h2hPick[group.id] || {};
+  const ha = names.find(n => pick.a && sameName(n, pick.a)) || names[0];
+  const hb = names.find(n => pick.b && sameName(n, pick.b) && !sameName(n, ha)) || names.find(n => !sameName(n, ha));
+
+  let money;
+  if (scope.current) {
+    money = `<h2>Foreløbig stilling</h2>
+      ${rows.length ? standingsTable(rows) : '<p class="hint">Ingen afsluttede spil i denne sæson endnu.</p>'}
+      ${rows.length ? `<button class="primary" id="endseason">Afslut sæson ${scope.no} og afregn</button>` : ''}`;
+  } else if (scope.saved) {
+    const sv = scope.saved;
+    money = `<h2>Afregning</h2>
+      ${standingsTable(sv.standings || [])}
+      ${(sv.awards || []).length ? `<h2>Kåringer</h2>${awardList(sv.awards)}` : ''}
+      ${sv.podium ? '<button id="replay">Se kåringen igen</button>' : ''}`;
+  } else {
+    money = `<h2>Samlet stilling</h2>
+      ${rows.length ? standingsTable(rows) : '<p class="hint">Ingen afsluttede spil endnu.</p>'}`;
+  }
 
   app.innerHTML = `
     <h1>Leaderboard</h1>
     <p class="sub">${esc(group.name)}</p>
+    <div class="season-tabs">
+      ${seasons.slice().reverse().map(x => `<button data-scope="${x.key}" class="${x.key === scope.key ? 'on' : ''}">Sæson ${x.no}</button>`).join('')}
+      <button data-scope="all" class="${scope.key === 'all' ? 'on' : ''}">Alle sæsoner</button>
+    </div>
     <div class="split">
       <div class="col">
-        <h2>Stilling</h2>
-        <p class="hint">${since ? `Pengeopgørelse siden ${shortDate(since)}.` : 'Pengeopgørelse for alle gruppens spil.'} ${periodGames} afsluttede spil.</p>
-        ${period.length ? standingsTable(period) : '<p class="hint">Ingen afsluttede spil siden sidste nulstilling.</p>'}
-        <p class="hint">Kr = ${BUY_IN} kr indskud pr. spil + minuspoint. Den der har betalt mest står øverst. Det lille +tal er spil, man ikke var med i – for dem betaler man gennemsnittet af de andres betaling.</p>
-        ${period.length ? '<button class="danger" id="resetstanding">Nulstil stilling</button>' : ''}
-        ${seasons.length ? `<h2>Tidligere opgørelser</h2>
-          ${seasons.map(s => `<details class="season card">
-            <summary><b>${s.from ? shortDate(s.from) : 'Start'} – ${shortDate(s.to)}</b><span>${s.games} spil · ${s.standings.reduce((a, p) => a + Math.round(p.paid), 0)} kr</span></summary>
-            ${standingsTable(s.standings)}
-          </details>`).join('')}` : ''}
+        ${money}
+        <h2>Rekorder</h2>
+        ${recordsHtml(games, players)}
+        ${names.length >= 2 ? `<h2>Indbyrdes opgør</h2>
+          <div class="h2h">
+            <div class="h2h-pick">
+              <select id="h2ha">${names.map(n => `<option ${sameName(n, ha) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+              <span>mod</span>
+              <select id="h2hb">${names.map(n => `<option ${hb && sameName(n, hb) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>
+            </div>
+            ${h2hHtml(games, ha, hb)}
+          </div>` : ''}
       </div>
       <div class="col">
         <h2>Spillere</h2>
-        <p class="hint">Statistik og arketyper for alle gruppens spil – også fra før nulstillingen.</p>
         ${everyone.map((p, idx) => {
           const a = arch.get(p) || [];
           const hot = streakInfo(p.hot);
@@ -317,36 +482,85 @@ function viewStats(id) {
             <div class="pcard-stats">
               <div><b>${p.finished}</b><span>spil</span></div>
               <div><b>${p.gameWins}</b><span>vundne spil</span></div>
-              <div><b>${p.allAbsent}</b><span>ikke med</span></div>
+              <div><b>${p.absent}</b><span>ikke med</span></div>
               <div><b>${p.rounds}</b><span>runder</span></div>
               <div><b>${p.rounds ? pct(p.roundWins, p.rounds) + '%' : '–'}</b><span>runder vundet</span></div>
               <div><b>${p.calls}</b><span>meldinger</span></div>
               <div><b>${p.calls ? pct(p.callWins, p.calls) + '%' : '–'}</b><span>meldinger vundet</span></div>
               <div><b>${p.bidCount ? dec(avgBid(p)) : '–'}</b><span>stik i snit</span></div>
               <div><b>${p.hot}${hot ? ' ' + hot.icon.slice(0, 2) : ''}</b><span>bedste stime</span></div>
-              <div><b>${fmt(p.best)}</b><span>største gevinst</span></div>
+              <div><b>${p.solWins}</b><span>sol vundet</span></div>
             </div>
           </div>`;
         }).join('') || '<p class="hint">Spil nogle runder, så dukker statistikken op her.</p>'}
-        <p class="hint">Point til højre er point i alt for alle spil. Arketyperne er de 3, der passer bedst til spillerens stil (kræver mindst 3 runder).</p>
         <button class="ghost" data-go="#group/${group.id}">Tilbage</button>
       </div>
     </div>
   `;
-  const reset = document.getElementById('resetstanding');
-  if (reset) reset.onclick = () => askConfirm(
-    'Nulstil stillingen? Pengeopgørelsen starter forfra fra 0. Den nuværende stilling gemmes under "Tidligere opgørelser", og spillerstatistikken bevares.',
+  app.querySelectorAll('[data-scope]').forEach(b => b.onclick = () => { statsScope[group.id] = b.dataset.scope; viewStats(group.id); });
+  ['h2ha', 'h2hb'].forEach(sel => {
+    const el = document.getElementById(sel);
+    if (el) el.onchange = () => {
+      h2hPick[group.id] = { a: document.getElementById('h2ha').value, b: document.getElementById('h2hb').value };
+      viewStats(group.id);
+    };
+  });
+  const replay = document.getElementById('replay');
+  if (replay) replay.onclick = () => showSeasonCeremony(scope.saved, scope.no);
+  const end = document.getElementById('endseason');
+  if (end) end.onclick = () => askConfirm(
+    `Afslut sæson ${scope.no} og afregn? Stillingen bliver endelig, sæsonen gemmes med alle sine spil og statistik, og sæson ${scope.no + 1} starter.`,
     () => {
       const now = Date.now();
       const g = loadGroups().find(x => x.id === group.id);
-      g.seasons = (g.seasons || []).concat([{
-        from: since || null, to: now, games: periodGames,
-        standings: period.map(p => ({ name: p.name, paid: Math.round(p.paid), pts: p.pts, games: p.games, absent: p.absent })),
-      }]);
+      const season = {
+        from: scope.from || null, to: now, games: finishedGames,
+        standings: rows,
+        podium: seasonPodium(players),
+        awards: seasonAwards(players),
+      };
+      g.seasons = (g.seasons || []).concat([season]);
       g.seasonStart = now;
       updateGroup(g);
+      statsScope[group.id] = 's' + (g.seasons.length - 1);
       viewStats(group.id);
-    }, 'Nulstil');
+      showSeasonCeremony(season, scope.no);
+    }, 'Afslut og afregn');
+}
+
+// ---------- Personal trophies (profile) ----------
+// value(me) is compared with goal; locked trophies show how far you are.
+const TROPHIES = [
+  { icon: '🃏', name: 'Første spil', desc: 'Spil et spil færdigt', value: s => s.finished, goal: 1 },
+  { icon: '🎲', name: 'Stamgæst', desc: 'Spil 10 spil', value: s => s.finished, goal: 10 },
+  { icon: '🏛️', name: 'Veteran', desc: 'Spil 50 spil', value: s => s.finished, goal: 50 },
+  { icon: '🥇', name: 'Første sejr', desc: 'Vind et spil', value: s => s.gameWins, goal: 1 },
+  { icon: '👑', name: 'Mester', desc: 'Vind 10 spil', value: s => s.gameWins, goal: 10 },
+  { icon: '🔥', name: 'Varm hånd', desc: 'Vind 3 runder i træk', value: s => s.hot, goal: 3 },
+  { icon: '☄️', name: 'Ustoppelig', desc: 'Vind 5 runder i træk', value: s => s.hot, goal: 5 },
+  { icon: '☀️', name: 'Solskin', desc: 'Vind en sol', value: s => s.solWins, goal: 1 },
+  { icon: '🌞', name: 'Solkonge', desc: 'Vind 10 sol', value: s => s.solWins, goal: 10 },
+  { icon: '💪', name: 'Storspiller', desc: 'Vind en melding på 10 stik eller mere', value: s => s.maxBidWon >= 10 ? 1 : 0, goal: 1 },
+  { icon: '🎯', name: 'Skarpskytte', desc: 'Få præcis det meldte 10 gange', value: s => s.exact, goal: 10 },
+  { icon: '🧗', name: 'Comeback', desc: 'Lig sidst og slut i plus', value: s => s.comebacks, goal: 1 },
+  { icon: '🛡️', name: 'Bolværk', desc: 'Stop 25 meldinger som modspiller', value: s => s.defWins, goal: 25 },
+  { icon: '💯', name: '100 runder', desc: 'Spil 100 runder', value: s => s.rounds, goal: 100 },
+];
+function trophiesHtml(me) {
+  const list = TROPHIES.map(t => ({ ...t, v: Math.min(t.value(me) || 0, t.goal) }));
+  const won = list.filter(t => t.v >= t.goal).length;
+  // unlocked first, then the ones you are closest to
+  list.sort((a, b) => (b.v >= b.goal) - (a.v >= a.goal) || b.v / b.goal - a.v / a.goal);
+  return `<h2>Trofæer <span class="h2-count">${won} af ${list.length}</span></h2>
+    <div class="trophies">${list.map(t => {
+      const done = t.v >= t.goal;
+      return `<div class="trophy-tile ${done ? 'won' : ''}">
+        <span class="tt-icon">${t.icon}</span>
+        <b>${t.name}</b>
+        <small>${t.desc}</small>
+        ${done ? '' : `<span class="tt-bar"><i style="width:${Math.round((100 * t.v) / t.goal)}%"></i></span>${t.goal > 1 ? `<span class="tt-num">${t.v}/${t.goal}</span>` : ''}`}
+      </div>`;
+    }).join('')}</div>`;
 }
 
 // ---------- Personal stats (profile) ----------

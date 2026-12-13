@@ -538,7 +538,7 @@
    ========================================================= */
 .arch-cards.fit {
   --gap: 10px;
-  display: flex; flex-wrap: wrap; justify-content: center; gap: var(--gap);
+  display: flex; flex-wrap: wrap; justify-content: flex-start; gap: var(--gap);
   overflow: visible; padding: 8px 0 14px; margin: 0; scroll-snap-type: none;
 }
 .arch-cards.fit .acard {

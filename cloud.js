@@ -15,8 +15,8 @@ import {
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, getDoc, setDoc, updateDoc, deleteDoc, collection, query, where, onSnapshot, getDocs, writeBatch,
-  getDocFromServer, getDocsFromServer,
-  arrayUnion, arrayRemove,
+  getDocFromServer, getDocsFromServer, waitForPendingWrites,
+  arrayUnion, arrayRemove, runTransaction, deleteField,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const cfg = window.FIREBASE_CONFIG;
@@ -27,12 +27,12 @@ if (cfg) start();
 async function start() {
   const fb = initializeApp(cfg);
   // App Check: Firebase only accepts requests from this app (not from scripts that copied the key).
-  // Turned on by setting window.APPCHECK_SITE_KEY (a reCAPTCHA v3 site key) in firebase-config.js.
-  if (window.APPCHECK_SITE_KEY) {
+  // Turned on by setting window.APPCHECK_SITE_KEY (a reCAPTCHA Enterprise / Fraud Defense site key) in firebase-config.js.
+  // Not on localhost (local testing): there reCAPTCHA can't verify the domain.
+  if (window.APPCHECK_SITE_KEY && !['localhost', '127.0.0.1'].includes(location.hostname)) {
     try {
-      if (['localhost', '127.0.0.1'].includes(location.hostname)) self.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-      const { initializeAppCheck, ReCaptchaV3Provider } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js');
-      initializeAppCheck(fb, { provider: new ReCaptchaV3Provider(window.APPCHECK_SITE_KEY), isTokenAutoRefreshEnabled: true });
+      const { initializeAppCheck, ReCaptchaEnterpriseProvider } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js');
+      initializeAppCheck(fb, { provider: new ReCaptchaEnterpriseProvider(window.APPCHECK_SITE_KEY), isTokenAutoRefreshEnabled: true });
     } catch (e) { console.error('App Check kunne ikke starte', e); }
   }
   const auth = getAuth(fb);
@@ -111,6 +111,8 @@ async function start() {
   };
   // Pass the group on to another member (they become the one who can delete it / pass it on).
   cloud.transferOwnership = (gid, newUid) => updateDoc(doc(db, 'groups', gid), { createdBy: newUid });
+  // Resolves when everything written while offline has reached the server.
+  cloud.pendingDone = () => waitForPendingWrites(db);
   cloud.isCreator = gid => (cloudGroups.get(gid) || {}).createdBy === (cloud.user && cloud.user.uid);
   // For checking: what the server (not this phone's cache) has for a group.
   cloud.serverGroups = async () => (await getDocsFromServer(query(collection(db, 'groups'), where('memberUids', 'array-contains', cloud.user.uid)))).docs.map(d => ({ id: d.id, name: d.data().name }));
@@ -133,13 +135,83 @@ async function start() {
 
   // ---------- local -> cloud ----------
   const isCloudGroup = gid => cloudGroups.has(gid);
+  // ---------- Saving a game without overwriting other people's rounds ----------
+  // Several phones can enter rounds in the same game at once. Instead of sending the whole game
+  // (last one wins), we send only what this phone changed:
+  //  - new rounds at the end  -> arrayUnion (merged by the server, also works offline)
+  //  - other fields only      -> update just those fields
+  //  - a round corrected/deleted -> a transaction that applies the change to the newest server copy
+  const canon = v => Array.isArray(v) ? '[' + v.map(canon).join(',') + ']'
+    : v && typeof v === 'object' ? '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}'
+    : JSON.stringify(v);
+  const rkey = r => r.id || canon(r);
+  function gameDiff(base, mine) {
+    const fields = {};
+    new Set([...Object.keys(base), ...Object.keys(mine)]).forEach(k => {
+      if (k === 'rounds' || canon(base[k]) === canon(mine[k])) return;
+      fields[k] = mine[k] === undefined ? deleteField() : clean(mine[k]);
+    });
+    const br = base.rounds || [], mr = mine.rounds || [];
+    const baseKeys = new Map(br.map(r => [rkey(r), r])), mineKeys = new Set(mr.map(rkey));
+    const removed = br.filter(r => !mineKeys.has(rkey(r)));
+    const changed = mr.filter(r => baseKeys.has(rkey(r)) && canon(baseKeys.get(rkey(r))) !== canon(r));
+    const added = mr.filter(r => !baseKeys.has(rkey(r)));
+    // order of the kept rounds changed? (not done by the app, but then fall back to the transaction)
+    const kept = mr.filter(r => baseKeys.has(rkey(r))).map(rkey);
+    const reordered = kept.join('|') !== br.filter(r => mineKeys.has(rkey(r))).map(rkey).join('|');
+    const tailOnly = added.every(r => mr.indexOf(r) >= mr.length - added.length);
+    return { fields, removed, changed, added, simple: !removed.length && !changed.length && !reordered && tailOnly };
+  }
+  async function saveGameMerged(base, mine) {
+    const ref = doc(db, 'groups', mine.groupId, 'games', mine.id);
+    const d = gameDiff(base, mine);
+    const withIds = d.added.map(r => clean(r.id ? r : { ...r, id: Math.random().toString(36).slice(2, 10) }));
+    if (d.simple) {
+      const upd = { ...d.fields };
+      if (withIds.length) upd.rounds = arrayUnion(...withIds);
+      if (!Object.keys(upd).length) return;
+      return updateDoc(ref, upd);
+    }
+    try {
+      await runTransaction(db, async tx => {
+        const snap = await tx.get(ref);
+        if (!snap.exists()) { tx.set(ref, clean(mine)); return; }
+        const server = snap.data();
+        const rounds = (server.rounds || []).slice();
+        const find = r => rounds.findIndex(x => (r.id && x.id === r.id) || canon(x) === canon(r));
+        const mr = mine.rounds || [];
+        // a corrected round of an old game may have got a new id: pair removed[i] with the added round at its place
+        const replaced = new Set();
+        d.removed.forEach(r => {
+          const at = find(r);
+          if (at < 0) return; // someone else already removed/changed it
+          const pos = (base.rounds || []).findIndex(x => x === r);
+          const repl = d.added.find(a => mr.indexOf(a) === pos && !replaced.has(a));
+          if (repl) { rounds[at] = clean(withIds[d.added.indexOf(repl)]); replaced.add(repl); }
+          else rounds.splice(at, 1);
+        });
+        d.changed.forEach(r => { const at = find(r); if (at >= 0) rounds[at] = clean(r); });
+        d.added.forEach((r, i) => { if (!replaced.has(r) && find(withIds[i]) < 0) rounds.push(withIds[i]); });
+        tx.update(ref, { ...d.fields, rounds });
+      });
+    } catch (e) {
+      // transactions need a connection - offline we fall back to saving the whole game
+      if (e && (e.code === 'unavailable' || e.code === 'failed-precondition' || !navigator.onLine)) return setDoc(ref, clean(mine));
+      throw e;
+    }
+  }
+
   const sync = {
     gamesChanged(before, after) {
-      const old = new Map(before.map(g => [g.id, JSON.stringify(g)]));
+      const old = new Map(before.map(g => [g.id, g]));
       const now = new Set(after.map(g => g.id));
       after.forEach(g => {
-        if (!isCloudGroup(g.groupId) || old.get(g.id) === JSON.stringify(g)) return;
-        setDoc(doc(db, 'groups', g.groupId, 'games', g.id), clean(g)).catch(e => fail('Kunne ikke gemme spillet i skyen', e));
+        const o = old.get(g.id);
+        if (!isCloudGroup(g.groupId) || (o && JSON.stringify(o) === JSON.stringify(g))) return;
+        const ref = doc(db, 'groups', g.groupId, 'games', g.id);
+        (o ? saveGameMerged(o, g).catch(e => (e && e.code === 'not-found') ? setDoc(ref, clean(g)) : Promise.reject(e))
+           : setDoc(ref, clean(g)))
+          .catch(e => fail('Kunne ikke gemme spillet i skyen', e));
       });
       before.forEach(g => {
         if (!now.has(g.id) && isCloudGroup(g.groupId)) deleteDoc(doc(db, 'groups', g.groupId, 'games', g.id)).catch(e => fail('Kunne ikke slette spillet i skyen', e));
@@ -172,17 +244,26 @@ async function start() {
   // ---------- cloud -> local ----------
   function subscribeGames(gid) {
     if (gameUnsubs.has(gid)) return;
+    let first = true; // the first snapshot is just loading – no notifications for that
     gameUnsubs.set(gid, onSnapshot(collection(db, 'groups', gid, 'games'), snap => {
       const remote = snap.docs.map(d => d.data());
-      const others = readLocal(GAMES).filter(g => g.groupId !== gid);
+      const local = readLocal(GAMES);
+      const others = local.filter(g => g.groupId !== gid);
+      // our own changes are already in localStorage, so a difference here was made by someone else
+      if (!first && window.notifyGameChanges) window.notifyGameChanges(local.filter(g => g.groupId === gid), remote);
+      first = false;
       writeLocal(GAMES, others.concat(remote));
       if (window.fixSolPoints) window.fixSolPoints(); // older sol rounds get the current points rule
       refresh();
     }, e => console.warn('games listener', gid, e)));
   }
   function subscribeGroups(uid) {
+    let firstGroups = true; // first snapshot = loading, no notifications
     groupsUnsub = onSnapshot(query(collection(db, 'groups'), where('memberUids', 'array-contains', uid)), snap => {
       const fromServer = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
+      // our own changes are already local, so new seasons here were ended by someone else
+      if (!firstGroups && window.notifyGroupChanges) window.notifyGroupChanges(readLocal(GROUPS), [...fromServer.values()]);
+      firstGroups = false;
       cloudGroups = new Map(fromServer);
       // groups that only exist locally (still being created) are kept until the cloud copy arrives
       creating.forEach((_, id) => { if (!cloudGroups.has(id)) cloudGroups.set(id, { id, createdBy: uid }); });

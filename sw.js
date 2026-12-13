@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION when files change.
-const VERSION = 'whist-v117';
+const VERSION = 'whist-v143';
 const FILES = ['./', 'index.html', 'style.css', 'effects.css', 'firebase-config.js', 'scoring.js', 'stats.js', 'avatars.js', 'effects.js', 'screens.js', 'app.js', 'cloud.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 // Other hosts we may cache: fonts, the confetti library and the Firebase SDK files.
 // Never the Firebase database/login traffic itself – that must always go live.
@@ -12,6 +12,16 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
+});
+// Tapping a notification opens (or focuses) the app on that game.
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const hash = (e.notification.data && e.notification.data.hash) || '#';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const c = list.find(x => x.url.includes(self.registration.scope));
+    if (c) { c.navigate(self.registration.scope + hash).catch(() => {}); return c.focus(); }
+    return self.clients.openWindow(self.registration.scope + hash);
+  }));
 });
 // Network first (so updates arrive), fall back to cache when offline.
 self.addEventListener('fetch', e => {
