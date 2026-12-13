@@ -185,7 +185,6 @@ input[type=text] {
 .chips.cards button .corner.gold { color: #a87a26; }
 .chips.cards button:not(.on) { filter: saturate(.85) brightness(.92); }
 .chips.cards button.on {
-  transform: translateY(-6px);
   box-shadow: 0 0 0 3px var(--gold), 0 12px 22px rgba(212,164,65,.45);
   filter: none;
 }
@@ -209,7 +208,6 @@ input[type=text] {
     radial-gradient(circle, var(--gold-1) 0 52%, transparent 53%),
     repeating-conic-gradient(#fff 0 15deg, var(--gold-2) 15deg 45deg);
   box-shadow: inset 0 0 0 3px rgba(0,0,0,.2), 0 0 0 2px var(--gold-1), 0 6px 14px rgba(212,164,65,.5);
-  transform: translateY(-3px);
 }
 .chips.cols7.red button {
   background:
