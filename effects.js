@@ -74,11 +74,17 @@ function archCard(a, holder, extraCls = '') {
   </div>`;
 }
 
+// Cards per row, spread evenly over the rows: at most 3 per row on a phone (so the text stays readable),
+// at most 4 on bigger screens. 4 cards on a phone = 2 + 2, 5 = 3 + 2, 6 = 3 + 3.
+function fitCols(n) {
+  const per = max => Math.ceil(n / Math.ceil(n / max));
+  return `--c:${per(3)};--c-wide:${per(4)}`;
+}
 function archCardsRow(g, live) {
   const cards = live.archetypes.flatMap((list, i) => list.map(a => archCard(a, g.players[i])));
   if (!cards.length) return '';
   return `<h2>Arketyper ved bordet</h2>
-    <div class="arch-cards">${cards.join('')}</div>`;
+    <div class="arch-cards fit" style="${fitCols(cards.length)}">${cards.join('')}</div>`;
 }
 
 // Click handling for flip cards (works for every screen, set up once).
@@ -136,16 +142,12 @@ function roundEvents(g, before, after) {
   g.players.forEach((name, i) => {
     const b = before.streakLevel[i], a = after.streakLevel[i];
     const n = esc(name);
-    if (a && a.kind === 'hot' && (!b || b.kind !== 'hot' || a.level > b.level)) {
-      const title = [, `${n} er varm`, `${n} har fået ild!`, `${n} brænder!`][a.level];
-      ev.push({ kind: 'fire', level: a.level, icon: a.icon, title, sub: `${a.n} vundne runder i træk` });
-    } else if (a && a.kind === 'cold' && (!b || b.kind !== 'cold' || a.level > b.level)) {
-      const title = [, `${n} er blevet kold`, `Nu sner det på ${n}`, `${n} er frosset fast!`][a.level];
-      ev.push({ kind: 'ice', level: a.level, icon: a.icon, title, sub: `${a.n} tabte runder i træk` });
-    } else if (b && b.kind === 'hot' && !(a && a.kind === 'hot')) {
-      ev.push({ kind: 'out', icon: '💨', title: `${n}s ild er slukket`, sub: `Stimen stoppede ved ${b.n} i træk` });
-    } else if (b && b.kind === 'cold' && !(a && a.kind === 'cold')) {
-      ev.push({ kind: 'thaw', icon: '☀️', title: `${n} er tøet op!`, sub: `Endelig en vundet runde` });
+    // Only a pop-up at exactly 3 and 5 in a row (the seat effects show the rest).
+    if (a && (a.n === 3 || a.n === 5) && (!b || b.kind !== a.kind || b.n < a.n)) {
+      const hot = a.kind === 'hot';
+      const title = hot ? (a.n === 5 ? `${n} brænder` : `${n} er varm`) : (a.n === 5 ? `${n} er frosset fast` : `${n} er ved at fryse`);
+      ev.push({ kind: hot ? 'fire' : 'ice', level: a.level, icon: hot ? '🔥' : '❄️', title,
+        n: a.n, sub: `${a.n} ${hot ? 'vundne' : 'tabte'} runder i træk` });
     }
     const na = after.archetypes[i][0], ba = before.archetypes[i][0];
     if (na && na !== ba) ev.push({ kind: 'arch', arch: na, holder: name });
@@ -158,19 +160,17 @@ function showEvents(list) {
   const [e, ...rest] = list;
   const overlay = document.createElement('div');
   overlay.className = `event-overlay ev-${e.kind}`;
-  let bg = '';
-  if (e.kind === 'fire') bg = seatFx({ kind: 'hot', level: 3 });
-  if (e.kind === 'ice') bg = seatFx({ kind: 'cold', level: 3 });
   overlay.innerHTML = e.kind === 'arch'
     ? `<div class="event-box">
         <div class="event-kicker">Ny arketype!</div>
         ${archCard(e.arch, e.holder, 'big reveal')}
         <div class="event-sub">${e.arch.desc}</div>
       </div>`
-    : `<div class="event-bg">${bg}</div>
-       <div class="event-box">
-        <div class="event-icon">${e.icon}</div>
+    : `<div class="event-box streak-card">
+        <div class="sc-medal"><span>${e.icon}</span></div>
+        <div class="sc-kicker">${e.kind === 'fire' ? 'Varm stime' : 'Kold stime'}</div>
         <div class="event-title">${e.title}</div>
+        <div class="sc-pips">${[1, 2, 3, 4, 5].map(k => `<i class="${k <= (e.n || 0) ? 'on' : ''}"></i>`).join('')}</div>
         <div class="event-sub">${e.sub}</div>
       </div>`;
   const close = () => {
@@ -180,5 +180,5 @@ function showEvents(list) {
   };
   overlay.addEventListener('click', close);
   document.body.appendChild(overlay);
-  setTimeout(close, e.kind === 'arch' ? 3200 : 2400);
+  setTimeout(close, e.kind === 'arch' ? 3200 : 1800);
 }

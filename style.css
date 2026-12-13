@@ -678,7 +678,7 @@ button.link:not(:has(b)) { color: var(--gold-1); text-decoration: underline; tex
 .login-links .sep { display: inline-flex; align-items: center; gap: 5px; letter-spacing: 0; }
 .login-links .sep i { font-style: normal; font-size: 11px; line-height: 1; }
 /* suits exactly in the middle, one link on each side */
-#app .login-links:has(.sep) { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; }
+#app .login-links:has(.sep) { display: flex; justify-content: center; flex-wrap: nowrap; gap: 14px; }
 .login-links:has(.sep) > :first-child { justify-self: end; }
 .login-links:has(.sep) > :last-child { justify-self: start; }
 

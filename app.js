@@ -661,6 +661,20 @@ window.refreshView = () => {
 };
 // When the scoring rules change, recalculate the points of every saved round from its inputs.
 const SCORING_VERSION = 2; // 2 = klør for all stik games, max 50 per opponent (rounds always sum to 0)
+// Rounds with several players on sol: recompute their points with the current rule. Runs at start
+// and whenever games arrive from the cloud; only saves when something actually changed.
+function fixSolPoints() {
+  const games = loadGames();
+  let changed = false;
+  games.forEach(g => (g.rounds || []).forEach(r => {
+    if (!r.multi) return;
+    const p = roundPoints(r, g.players.length);
+    if (p.join() !== (r.points || []).join()) { r.points = p; changed = true; }
+  }));
+  if (changed) saveGames(games);
+  return changed;
+}
+window.fixSolPoints = fixSolPoints;
 function recalcIfRulesChanged() {
   if (+localStorage.getItem('whist4.scoringVersion') >= SCORING_VERSION) return;
   const games = loadGames();
@@ -672,4 +686,4 @@ function recalcIfRulesChanged() {
   if (changed) saveGames(games);
   localStorage.setItem('whist4.scoringVersion', SCORING_VERSION);
 }
-migrateGroups(); recalcIfRulesChanged(); route();
+migrateGroups(); recalcIfRulesChanged(); fixSolPoints(); route();

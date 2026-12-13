@@ -67,16 +67,22 @@ function roundValue(round) {
 // 1 vs 3: caller ±3X, each opponent ∓X.
 // X is at most 50, so the round always sums to 0.
 // Several on sol (round.multi): each plays alone. round.winners = the sol players who won.
-//   Someone won: every winner gets X from each of the 3 others; the sol players who lost
-//   just pay like everybody else.  Nobody won: every sol player pays X to each of the 3 others.
+// Every sol player settles on their own, as if alone: X with each of the 3 others.
+// A winner and a loser settle only once (the winner's X from the loser).
+//   Sol = 4, A and B on sol, A wins, B loses:  A +12, B -12, C 0, D 0.
+//   Both win: A +8, B +8, C -8, D -8.   Both lose: A -8, B -8, C +8, D +8.
 function roundPoints(round, nPlayers = 4) {
   const x = roundValue(round);
   if (round.multi) {
     const seated = round.seated || [0, 1, 2, 3];
     const pts = new Array(nPlayers).fill(0);
-    const settle = (p, sign) => seated.forEach(j => { if (j !== p) { pts[p] += sign * x; pts[j] -= sign * x; } });
-    if (round.winners.length) round.winners.forEach(w => settle(w, 1));
-    else round.callers.forEach(c => settle(c, -1));
+    round.callers.forEach(c => {
+      const sign = round.winners.includes(c) ? 1 : -1;
+      seated.forEach(j => {
+        if (j === c || (sign < 0 && round.winners.includes(j))) return; // already paid to that winner
+        pts[c] += sign * x; pts[j] -= sign * x;
+      });
+    });
     return pts.map(p => p + 0);
   }
   const sign = callerWon(round) ? 1 : -1;

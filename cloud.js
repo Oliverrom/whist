@@ -176,6 +176,7 @@ async function start() {
       const remote = snap.docs.map(d => d.data());
       const others = readLocal(GAMES).filter(g => g.groupId !== gid);
       writeLocal(GAMES, others.concat(remote));
+      if (window.fixSolPoints) window.fixSolPoints(); // older sol rounds get the current points rule
       refresh();
     }, e => console.warn('games listener', gid, e)));
   }
