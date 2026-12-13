@@ -106,14 +106,14 @@ function showPlayerSheet(g, i) {
     : run > 0 ? `Vundet ${run} i træk` : run < 0 ? `Tabt ${-run} i træk` : 'Ingen stime';
   const overlay = document.createElement('div');
   overlay.className = 'overlay sheet-overlay';
-  overlay.innerHTML = `<div class="card sheet ${st ? st.kind + st.level : ''}">
-    ${seatFx(st)}
+  // No fire/ice effects in here: the card stays clean, the streak is shown as a small label.
+  overlay.innerHTML = `<div class="card sheet">
     <div class="sheet-head">
       <span class="sheet-avatar">${avatarSvg(i, a.length ? a[0].id : null)}</span>
       <span class="sheet-name">${esc(g.players[i])}</span>
       <span class="sheet-pts ${cls(t)}">${fmt(t)}</span>
     </div>
-    <div class="sheet-streak">${streakTxt}</div>
+    <div class="sheet-streak ${st ? st.kind : ''}">${streakTxt}</div>
     ${a.length ? archCard(a[0], null, 'big') : '<p class="sheet-none">Ingen arketype endnu – spil et par runder mere.</p>'}
     <div class="pcard-stats">
       <div><b>${s.rounds}</b><span>runder</span></div>
