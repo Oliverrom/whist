@@ -917,3 +917,10 @@ table.score.editable tr[data-edit]:hover .edit-ic { background: rgba(243,215,126
 .member-edit .hint { color: var(--ink-soft); }
 .member-edit .fld { color: var(--ink-soft); }
 .member-edit p.hint { font-size: 13px; font-weight: 400; margin: 4px 0 12px; text-align: left; }
+/* Slim gold scrollbar for the long round list, part of the panel instead of a grey browser bar */
+@supports not selector(::-webkit-scrollbar) { .table-wrap.tall { scrollbar-width: thin; scrollbar-color: rgba(224,190,98,.55) transparent; } }
+.table-wrap.tall::-webkit-scrollbar { width: 6px; height: 6px; }
+.table-wrap.tall::-webkit-scrollbar-track { background: transparent; margin: 10px 0; }
+.table-wrap.tall::-webkit-scrollbar-thumb { background: rgba(224,190,98,.5); border-radius: 999px; }
+.table-wrap.tall::-webkit-scrollbar-thumb:hover { background: rgba(243,215,126,.8); }
+.table-wrap.tall::-webkit-scrollbar-button { display: none; height: 0; }
