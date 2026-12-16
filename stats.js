@@ -122,10 +122,12 @@ function addGame(g, statOf) {
 // gets at most one archetype. Repeatedly picks the archetype whose leader is furthest ahead of
 // the runner-up, gives it to that leader, and takes both out of the running.
 // Returns Map(stats -> [archetype]) (a list with 0 or 1 entries).
-function assignArchetypes(statsList) {
-  const out = new Map(statsList.map(s => [s, []]));
-  let free = statsList.slice();
-  let open = ARCHETYPES.slice();
+// locked: Map(stats -> archetypes) that are kept as they are (players sitting over this round).
+function assignArchetypes(statsList, locked = new Map()) {
+  const out = new Map(statsList.map(s => [s, locked.get(s) || []]));
+  let free = statsList.filter(s => !locked.has(s));
+  const taken = [...locked.values()].flat();
+  let open = ARCHETYPES.filter(a => !taken.includes(a));
   while (open.length && free.length) {
     let pick = null;
     open.forEach(a => {
@@ -202,11 +204,28 @@ function streakInfo(n) {
 function gameLive(g) {
   const stats = g.players.map(p => emptyStats(p));
   const run = addGame(g, i => stats[i]);
-  const map = assignArchetypes(stats);
+  let arch;
+  if (g.players.length > 4 && g.rounds.length) {
+    // Replay round by round: a player who sits over a round can't gain (or lose) an archetype in it.
+    let prev = null;
+    for (let k = 1; k <= g.rounds.length; k++) {
+      const st = g.players.map(p => emptyStats(p));
+      addGame({ ...g, rounds: g.rounds.slice(0, k) }, i => st[i]);
+      const seated = seatedOf(g.rounds[k - 1]);
+      const locked = new Map();
+      if (prev) st.forEach((s, i) => { if (!seated.includes(i)) locked.set(s, prev[i]); });
+      const map = assignArchetypes(st, locked);
+      prev = st.map(s => map.get(s));
+    }
+    arch = prev;
+  } else {
+    const map = assignArchetypes(stats);
+    arch = stats.map(s => map.get(s));
+  }
   return {
     stats,
     run,
-    archetypes: stats.map(s => map.get(s)),
+    archetypes: arch,
     streakLevel: run.map(streakInfo),
   };
 }

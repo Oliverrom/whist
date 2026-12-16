@@ -904,3 +904,16 @@ table.score.editable tr[data-edit]:hover .edit-ic { background: rgba(243,215,126
 
 /* Trophy pop-up: same card as the streak card, gold medal */
 .trophy-card .sc-medal { background: radial-gradient(circle at 35% 30%, #fff6d6, #f1cf72 45%, #b98a2c); }
+
+/* Long round list: scrolls inside its box, player names stay on top */
+.table-wrap.tall { max-height: min(62vh, 540px); overflow-y: auto; padding-top: 0; }
+.table-wrap.tall table.score th { position: sticky; top: 0; z-index: 2; background: #0c2c1e; box-shadow: 0 1px 0 var(--panel-line); }
+
+/* Tap a member to rename */
+.member .m-name { cursor: pointer; }
+.member-edit .fld { display: flex; flex-direction: column; gap: 6px; text-align: left; font-size: 13px; color: var(--muted); margin: 10px 0; }
+.member-edit .fld input, .member-edit .fld select { margin: 0; }
+.member-edit select { width: 100%; padding: 12px; border-radius: 10px; font: inherit; font-size: 14px; background: rgb(251,246,232); color: rgb(27,25,21); border: 1px solid rgb(224,190,98); }
+.member-edit .hint { color: var(--ink-soft); }
+.member-edit .fld { color: var(--ink-soft); }
+.member-edit p.hint { font-size: 13px; font-weight: 400; margin: 4px 0 12px; text-align: left; }

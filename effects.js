@@ -105,7 +105,7 @@ function showPlayerSheet(g, i) {
     ? `${st.icon} ${st.kind === 'hot' ? 'Vundet' : 'Tabt'} ${st.n} i træk`
     : run > 0 ? `Vundet ${run} i træk` : run < 0 ? `Tabt ${-run} i træk` : 'Ingen stime';
   const next = !g.endedAt && typeof nextSeated === 'function' ? nextSeated(g) : [];
-  const canDeal = next.length === 4 && next.includes(i) && dealerOf(g, g.rounds.length) !== i;
+  const canDeal = g.players.length === 4 && next.length === 4 && next.includes(i) && dealerOf(g, g.rounds.length) !== i;
   const overlay = document.createElement('div');
   overlay.className = 'overlay sheet-overlay';
   // No fire/ice effects in here: the card stays clean, the streak is shown as a small label.

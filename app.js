@@ -95,13 +95,14 @@ function autoClaim() {
   const groups = loadGroups();
   let changed = false;
   groups.forEach(g => {
-    if (!g.cloud || (g.claims || {})[uid]) return;
+    const mine = (g.claims || {})[uid];
+    if (!g.cloud || (mine && g.members.some(m => sameName(m, mine)))) return;
     const taken = Object.entries(g.claims || {}).filter(([u]) => u !== uid).map(([, n]) => n);
     const free = g.members.filter(m => !taken.some(t => sameName(t, m)));
     const exact = free.filter(m => sameName(m, me));
     const hits = exact.length ? exact : free.filter(m => nameMatches(me, m));
     if (hits.length !== 1) return;
-    g.claims = Object.assign({}, g.claims, { [uid]: hits[0] });
+    g.claims = Object.assign({}, g.claims, { [uid]: hits[0] }); // also replaces an old claim on a renamed player
     changed = true;
   });
   if (changed) saveGroups(groups);
@@ -310,11 +311,17 @@ function alignScoreToTable() {
 }
 window.addEventListener('resize', () => alignScoreToTable());
 
-// Who deals round k (0-based)? Starts with g.firstDealer (default the first player) and moves one
-// seat on every round, skipping anyone who sits over that round.
+// Who deals round k (0-based)?
+// 4 players: starts with g.firstDealer (default the first player) and moves one seat every round.
+// More than 4: the player who has just gone over deals (the one sitting right before the 4 who play),
+// then sits over until the rotation brings him back in.
 function dealerOf(g, k) {
   const n = g.players.length;
   const seated = k < g.rounds.length ? seatedOf(g.rounds[k]) : nextSeated(g);
+  if (n > 4 && seated.length) {
+    const out = allIdx(g).filter(j => !seated.includes(j) && seated.includes((j + 1) % n));
+    if (out.length) return out[0];
+  }
   const start = ((g.firstDealer || 0) + k) % n;
   for (let s = 0; s < n; s++) { const i = (start + s) % n; if (seated.includes(i)) return i; }
   return seated[0];
@@ -360,7 +367,7 @@ function viewGame(id) {
           ${a.length ? `<span class="pl-arch">${a[0].emoji}</span>` : ''}
           <span class="seat-name">${esc(g.players[i])}</span>
           <span class="seat-pts ${cls(t[i])}">${t[i]}</span>
-          ${extra && !next.includes(i) ? '<span class="pl-tag">over</span>' : ''}
+          ${extra && !next.includes(i) ? `<span class="pl-tag">${i === dealer ? 'giver' : 'over'}</span>` : ''}
         </div>`;
     }, {
       cls: i => ['avatar-seat tap', extra && !next.includes(i) ? 'out' : '', live.streakLevel[i] ? live.streakLevel[i].kind + live.streakLevel[i].level : ''].join(' '),
@@ -387,6 +394,8 @@ function viewGame(id) {
     <div class="g-home"><button data-go="#">Hjem</button></div>
   </div>`;
   alignScoreToTable();
+  // Long round list: it scrolls inside its box with the names fixed on top; start at the newest rounds.
+  app.querySelectorAll('.table-wrap.tall').forEach(w => (w.scrollTop = w.scrollHeight));
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(alignScoreToTable));
   app.querySelectorAll('[data-player]').forEach(s => s.onclick = () => showPlayerSheet(g, +s.dataset.player));
   app.querySelectorAll('[data-edit]').forEach(tr => tr.onclick = () => go(`#round/${id}/${tr.dataset.edit}`));
@@ -430,7 +439,7 @@ function scoreTable(g, opts = {}) {
   const t = totals(g);
   const n = g.players.length;
   return `<h2>Runder</h2>
-    <div class="table-wrap"><table class="score ${n > 5 ? 'many' : ''} ${opts.editable ? 'editable' : ''}">
+    <div class="table-wrap ${g.rounds.length > 8 ? 'tall' : ''}"><table class="score ${n > 5 ? 'many' : ''} ${opts.editable ? 'editable' : ''}">
     <tr><th class="game-col">Spil</th>${g.players.map(p => `<th>${esc(p)}</th>`).join('')}${opts.editable ? '<th class="edit-col"></th>' : ''}</tr>
     ${g.rounds.map((r, k) => {
       const seated = seatedOf(r);
@@ -787,11 +796,13 @@ window.addEventListener('beforeinstallprompt', e => {
 });
 window.addEventListener('appinstalled', () => { installEvt = null; localStorage.setItem(INSTALL_KEY, '1'); });
 function installCard() {
-  if (isStandalone() || localStorage.getItem(INSTALL_KEY) || (!installEvt && !isIOS)) return '';
+  if (isStandalone() || localStorage.getItem(INSTALL_KEY)) return '';
   return `<div class="install-card">
     <span class="ic-icon">📲</span>
     <div class="ic-text"><b>Føj Whist til hjemmeskærmen</b>
-      <small>${installEvt ? 'Så åbner den som en rigtig app – uden browser.' : 'Tryk på Del-knappen ⬆︎ nederst og vælg "Føj til hjemmeskærm".'}</small></div>
+      <small>${installEvt ? 'Så åbner den som en rigtig app – uden browser.'
+        : isIOS ? 'Tryk på Del-knappen ⬆︎ nederst og vælg "Føj til hjemmeskærm".'
+        : 'Åbn browserens menu (⋮ eller ☰) og vælg "Føj til startskærm" eller "Installér app".'}</small></div>
     ${installEvt ? '<button class="primary" id="installbtn">Installér</button>' : ''}
     <button class="ic-x" id="installx" aria-label="Luk">✕</button>
   </div>`;

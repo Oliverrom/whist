@@ -277,9 +277,9 @@ function viewGroup(id) {
       <div class="code-box card"><span class="code">${esc(grp.code)}</span><button data-sharecode="${grp.id}">Del kode</button></div>
       <p class="hint">${isShared() ? 'Andre logger ind og skriver koden på forsiden for at joine. Så ser de gruppens spil live og kan selv taste runder.' : 'Koden bruges, når appen deles i skyen.'}</p>` : ''}
     <h2>Medlemmer</h2>
-    <div class="member-list">${grp.members.map(m => `<span class="member">${esc(m)}<button data-remove-member="${esc(m)}" aria-label="Fjern">✕</button></span>`).join('') || '<span class="hint">Ingen medlemmer endnu.</span>'}</div>
+    <div class="member-list">${grp.members.map(m => `<span class="member"><span class="m-name" data-edit-member="${esc(m)}" role="button" tabindex="0">${esc(m)}</span><button data-remove-member="${esc(m)}" aria-label="Fjern">✕</button></span>`).join('') || '<span class="hint">Ingen medlemmer endnu.</span>'}</div>
     <div class="inline-form"><input type="text" id="newmember" maxlength="20" placeholder="Tilføj spiller"><button id="addmember">+ Tilføj</button></div>
-    <p class="hint">Er et medlem ikke med i et spil, betaler de gennemsnittet af de andres betaling i stillingen.</p>
+    <p class="hint">Er et medlem ikke med i et spil, betaler de gennemsnittet af de andres betaling i stillingen. Tryk på et navn for at omdøbe det.</p>
 
     <h2>Navn</h2>
     <div class="inline-form"><input type="text" id="rename" maxlength="30" value="${esc(grp.name)}"><button id="saverename">Omdøb</button></div>
@@ -325,6 +325,7 @@ function viewGroup(id) {
       updateGroup({ ...grp, members: grp.members.filter(x => x !== m) }); viewGroup(id);
     }, 'Fjern');
   });
+  app.querySelectorAll('[data-edit-member]').forEach(b => b.onclick = () => editMember(grp.id, b.dataset.editMember));
   document.getElementById('saverename').onclick = () => {
     const name = document.getElementById('rename').value.trim();
     if (name) { updateGroup({ ...grp, name }); viewGroup(id); }
@@ -342,6 +343,69 @@ function viewGroup(id) {
       go('#');
     }, 'Slet');
   };
+}
+
+// Rename a member (in the group, its games and saved seasons) and choose from which game
+// they are charged the average when they are not playing.
+function editMember(groupId, name) {
+  const grp = loadGroups().find(g => g.id === groupId);
+  if (!grp) return;
+  const since = (grp.memberSince || {})[name] || 0;
+  const done = groupGames(grp.id).filter(g => g.endedAt).sort((a, b) => a.createdAt - b.createdAt);
+  // earlier games the member can be counted from (only relevant if they were added later)
+  const earlier = since ? done.filter(g => g.createdAt < since) : [];
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+  overlay.innerHTML = `<div class="card dialog member-edit">
+    <h2>Ret spiller</h2>
+    <label class="fld">Navn<input type="text" id="mename" maxlength="20" value="${esc(name)}"></label>
+    ${earlier.length ? `<label class="fld">Med i stillingen fra
+      <select id="mesince">
+        <option value="${since}" selected>Da ${esc(name)} blev tilføjet (${dateStr(since)})</option>
+        ${earlier.slice().reverse().map(g => `<option value="${g.createdAt}">Spillet ${gameDate(g)}${g.players.some(p => sameName(p, name)) ? '' : ' – betaler gennemsnittet'}</option>`).join('')}
+      </select></label>
+      <p class="hint">Spil uden ${esc(name)} fra den dato tæller med gennemsnittet af de andres betaling.</p>` : ''}
+    <div class="row"><button id="mecancel">Annuller</button><button class="primary" id="mesave">Gem</button></div>
+  </div>`;
+  document.body.appendChild(overlay);
+  overlay.querySelector('#mecancel').onclick = () => overlay.remove();
+  overlay.querySelector('#mesave').onclick = () => {
+    const to = overlay.querySelector('#mename').value.trim();
+    const sel = overlay.querySelector('#mesince');
+    if (!to) return;
+    if (!sameName(to, name) && grp.members.some(m => sameName(m, to))) return showMessage(`Der er allerede en spiller, der hedder ${to}.`);
+    overlay.remove();
+    renameMember(grp.id, name, to, sel ? Number(sel.value) : null);
+    viewGroup(grp.id);
+  };
+}
+function renameMember(groupId, from, to, since) {
+  const groups = loadGroups();
+  const grp = groups.find(g => g.id === groupId);
+  if (!grp) return;
+  const swap = v => (typeof v === 'string' && sameName(v, from) ? to : v);
+  const deep = v => (Array.isArray(v) ? v.map(deep) : v && typeof v === 'object'
+    ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x)])) : swap(v));
+  grp.members = grp.members.map(swap);
+  const ms = Object.assign({}, grp.memberSince || {});
+  const old = ms[from];
+  delete ms[from];
+  if (since !== null && since !== undefined) { if (since) ms[to] = since; } else if (old) ms[to] = old;
+  grp.memberSince = ms;
+  grp.seasons = deep(grp.seasons || []); // saved standings, podiums and awards
+  // only my own "Du er …" can be changed by me; the others pick their new name themselves on next open
+  const me = window.cloud && cloud.user && cloud.user.uid;
+  if (me && grp.claims && grp.claims[me] && sameName(grp.claims[me], from)) grp.claims = Object.assign({}, grp.claims, { [me]: to });
+  saveGroups(groups);
+  if (from !== to) {
+    const games = loadGames();
+    let touched = false;
+    games.forEach(g => {
+      if (g.groupId !== groupId || !g.players.some(p => sameName(p, from))) return;
+      g.players = g.players.map(swap); touched = true;
+    });
+    if (touched) saveGames(games);
+  }
 }
 
 // ---------- Enter a final result without playing the rounds ----------
@@ -600,6 +664,7 @@ let loginMode = 'login';
 function viewLogin() {
   if (!window.cloud || !cloud.enabled) return go('#');
   if (cloud.user) return go('#');
+  localStorage.removeItem(INSTALL_KEY); // the "add to home screen" box comes back after every login
   const signup = loginMode === 'signup';
   app.innerHTML = `
     ${logoSvg()}
