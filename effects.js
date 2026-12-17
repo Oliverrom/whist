@@ -116,7 +116,7 @@ function showPlayerSheet(g, i) {
       <span class="sheet-pts ${cls(t)}">${fmt(t)}</span>
     </div>
     <div class="sheet-streak ${st ? st.kind : ''}">${streakTxt}</div>
-    ${a.length ? archCard(a[0], null, 'big') : '<p class="sheet-none">Ingen arketype endnu – spil et par runder mere.</p>'}
+    ${a.length ? archCard(a[0], null, 'big') : '<p class="sheet-none">Ingen arketype endnu – de gives tidligst efter 8 spillede runder.</p>'}
     <div class="pcard-stats">
       <div><b>${s.rounds}</b><span>runder</span></div>
       <div><b>${pct(s.roundWins, s.rounds)}%</b><span>vundet</span></div>

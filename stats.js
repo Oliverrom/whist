@@ -16,29 +16,29 @@ const bidSpread = s => (s.bidCount ? Math.sqrt(Math.max(0, s.bidSq / s.bidCount 
 const wildness = s => bidSpread(s) + 0.35 * (s.typeCount || 0);
 const ARCHETYPES = [
   { id: 'high', emoji: '🎩', name: 'Storspilleren', desc: 'Melder flest stik i snit',
-    value: avgBid, ok: s => s.bidCount >= 2, tie: s => s.callWins },
+    value: avgBid, ok: s => s.bidCount >= 4, tie: s => s.callWins },
   { id: 'joker', emoji: '🃏', name: 'Uforudsigelige', desc: 'Melder vildt forskelligt og skifter spil hele tiden',
-    value: wildness, ok: s => s.bidCount >= 3, tie: s => s.typeCount },
+    value: wildness, ok: s => s.bidCount >= 5, tie: s => s.typeCount },
   { id: 'sly', emoji: '🧐', name: 'Den Snu', desc: 'Melder lavt, men ender med mange stik',
-    value: s => s.over, ok: s => s.over >= 2, tie: s => s.over / s.bidCount },
+    value: s => s.over, ok: s => s.over >= 4, tie: s => s.over / s.bidCount },
   { id: 'comeback', emoji: '👑', name: 'Comeback-kongen', desc: 'Ligger sidst undervejs, men ender i plus',
     value: s => s.comebacks, ok: s => s.comebacks >= 1, tie: s => s.pts },
   { id: 'gambler', emoji: '🎲', name: 'Gambleren', desc: 'Går oftest alene 1 mod 3',
-    value: s => s.solo, ok: s => s.solo >= 2, tie: s => s.soloWins },
+    value: s => s.solo, ok: s => s.solo >= 3, tie: s => s.soloWins },
   { id: 'clown', emoji: '🤡', name: 'Klovnen', desc: 'Taber flest af sine egne meldinger',
-    value: s => s.lostCalls, ok: s => s.lostCalls >= 2, tie: s => s.lostCalls / s.calls },
+    value: s => s.lostCalls, ok: s => s.lostCalls >= 3, tie: s => s.lostCalls / s.calls },
   { id: 'lucky', emoji: '🍀', name: 'Den Heldige', desc: 'Får præcis de stik der er meldt',
-    value: s => s.exact, ok: s => s.exact >= 2, tie: s => s.exact / s.bidCount },
+    value: s => s.exact, ok: s => s.exact >= 3, tie: s => s.exact / s.bidCount },
   { id: 'ghost', emoji: '👻', name: 'Spøgelset', desc: 'Kommer aldrig med den højeste melding',
-    value: s => s.calls / s.rounds, ok: s => s.rounds >= 5, low: true, tie: s => s.rounds },
+    value: s => s.calls / s.rounds, ok: s => s.rounds >= 10, low: true, tie: s => s.rounds },
   { id: 'fox', emoji: '🦊', name: 'Ræven', desc: 'Vinder mest som makker',
-    value: s => s.partnerWins, ok: s => s.partnerWins >= 2, tie: s => s.partnerWins / s.partner },
+    value: s => s.partnerWins, ok: s => s.partnerWins >= 3, tie: s => s.partnerWins / s.partner },
   { id: 'magnet', emoji: '🧲', name: 'Magneten', desc: 'Bliver oftest valgt som makker',
-    value: s => s.partner, ok: s => s.partner >= 2, tie: s => s.partnerWins },
+    value: s => s.partner, ok: s => s.partner >= 4, tie: s => s.partnerWins },
   { id: 'wall', emoji: '🛡️', name: 'Muren', desc: 'Vinder oftest som modspiller',
-    value: s => s.defWins, ok: s => s.defWins >= 3, tie: s => s.defWins / s.defRounds },
+    value: s => s.defWins, ok: s => s.defWins >= 5, tie: s => s.defWins / s.defRounds },
   { id: 'snake', emoji: '🐍', name: 'Slangen', desc: 'Knækker flest store meldinger',
-    value: s => s.bigBreaks, ok: s => s.bigBreaks >= 2, tie: s => s.defWins },
+    value: s => s.bigBreaks, ok: s => s.bigBreaks >= 3, tie: s => s.defWins },
 ];
 
 // Who bid, who was partner, who defended. Rounds saved before the bidder was recorded
@@ -61,6 +61,7 @@ function emptyStats(name) {
     partner: 0, partnerWins: 0, defRounds: 0, defWins: 0, bigBreaks: 0,
     best: 0, worst: 0, hot: 0, cold: 0,
     bidSq: 0, typeCount: 0, types: {}, comebacks: 0, solCalls: 0, solWins: 0, maxBidWon: 0,
+    roundLosses: 0, roundPts: 0, callPts: 0, placeSum: 0, placeGames: 0,
   };
 }
 
@@ -77,24 +78,24 @@ function addGame(g, statOf) {
     seatedOf(r).forEach(i => {
       const s = statOf(i);
       const p = r.points[i];
-      s.pts += p; s.rounds++;
+      s.pts += p; s.roundPts += p; s.rounds++;
       if (p > 0) { s.roundWins++; run[i] = run[i] > 0 ? run[i] + 1 : 1; }
-      else if (p < 0) { run[i] = run[i] < 0 ? run[i] - 1 : -1; }
+      else if (p < 0) { s.roundLosses++; run[i] = run[i] < 0 ? run[i] - 1 : -1; }
       s.hot = Math.max(s.hot, run[i]);
       s.cold = Math.max(s.cold, -run[i]);
       s.best = Math.max(s.best, p);
       s.worst = Math.min(s.worst, p);
       total[i] += p;
     });
-    // from the 3rd round on: who is alone at the bottom (and below zero)?
-    if (k >= 2) {
+    // from the 5th round on: who is alone at the bottom (and below zero)?
+    if (k >= 4) {
       const low = Math.min(...total);
       if (low < 0 && total.filter(x => x === low).length === 1) wasLast[total.indexOf(low)] = true;
     }
     bidders.forEach(i => {
       const s = statOf(i);
       const won = r.multi ? r.winners.includes(i) : callerWon(r);
-      s.calls++;
+      s.calls++; s.callPts += r.points[i];
       if (won) s.callWins++; else s.lostCalls++;
       if (gt.table) {
         s.bidSum += r.bid; s.bidCount++; s.bidSq += r.bid * r.bid;
@@ -123,9 +124,11 @@ function addGame(g, statOf) {
 // the runner-up, gives it to that leader, and takes both out of the running.
 // Returns Map(stats -> [archetype]) (a list with 0 or 1 entries).
 // locked: Map(stats -> archetypes) that are kept as they are (players sitting over this round).
+const MIN_ARCH_ROUNDS = 8;
 function assignArchetypes(statsList, locked = new Map()) {
   const out = new Map(statsList.map(s => [s, locked.get(s) || []]));
-  let free = statsList.filter(s => !locked.has(s));
+  // nobody gets an archetype before they have played MIN_ARCH_ROUNDS rounds in the game
+  let free = statsList.filter(s => !locked.has(s) && s.rounds >= MIN_ARCH_ROUNDS);
   const taken = [...locked.values()].flat();
   let open = ARCHETYPES.filter(a => !taken.includes(a));
   while (open.length && free.length) {
@@ -169,10 +172,12 @@ const STYLE = {
 };
 // For each player: up to 3 archetypes where they stand out most above the group average
 // (measured in standard deviations). Returns Map(stats -> [archetype, ...]).
+const MIN_STYLE_ROUNDS = 20;
 function styleArchetypes(players, max = 3) {
-  const pop = players.filter(p => p.rounds >= 3);
+  // Only players with enough rounds, compared with at least 3 such players, and only when they clearly stand out.
+  const pop = players.filter(p => p.rounds >= MIN_STYLE_ROUNDS);
   const out = new Map(players.map(p => [p, []]));
-  if (pop.length < 2) return out;
+  if (pop.length < 3) return out;
   const fits = new Map(players.map(p => [p, []]));
   ARCHETYPES.forEach(a => {
     const st = STYLE[a.id];
@@ -181,9 +186,9 @@ function styleArchetypes(players, max = 3) {
     const sd = Math.sqrt(vals.reduce((x, y) => x + (y - mean) ** 2, 0) / vals.length);
     if (sd < 1e-9) return;
     players.forEach(p => {
-      if (p.rounds < 3 || !st.min(p)) return;
+      if (p.rounds < MIN_STYLE_ROUNDS || !st.min(p)) return;
       const z = (st.rate(p) - mean) / sd;
-      if (z > 0.25) fits.get(p).push({ a, z });
+      if (z > 0.5) fits.get(p).push({ a, z });
     });
   });
   fits.forEach((list, p) => out.set(p, list.sort((x, y) => y.z - x.z).slice(0, max).map(x => x.a)));
@@ -261,6 +266,7 @@ function allStats(group, from = 0, to = Infinity) {
     if (!g.endedAt || (!g.rounds.length && !g.finalScores)) return;
     const rk = ranking(g);
     rk.filter(x => x.place === 1).forEach(x => get(x.name).gameWins++);
+    rk.forEach(x => { const s = get(x.name); s.placeSum += x.place; s.placeGames++; });
     const lastPlace = Math.max(...rk.map(x => x.place));
     if (lastPlace > 1) rk.filter(x => x.place === lastPlace).forEach(x => get(x.name).gameLosses++); // ended last
     // members who weren't in this game – but only if they were in the group when it was played
@@ -312,15 +318,33 @@ function recordsHtml(games, players) {
     const p = players.filter(x => x[key] >= min).sort((a, b) => b[key] - a[key])[0];
     return p ? { v: p[key], name: p.name } : null;
   };
-  const hot = top('hot', 2), cold = top('cold', 2), wins = top('gameWins'), losses = top('gameLosses');
+  const hot = top('hot', 2), cold = top('cold', 2);
+  // Share of games / rounds won or lost. Everyone who shares the best share is shown.
+  // Only players with a fair amount played count (3 games / 20 rounds, or less while the group is new).
+  const share = (part, whole, unit, minWanted) => {
+    const most = Math.max(0, ...players.map(p => p[whole]));
+    const min = Math.max(1, Math.min(minWanted, Math.ceil(most / 2)));
+    const c = players.filter(p => p[whole] >= min && p[part] > 0);
+    if (!c.length) return null;
+    const rate = p => p[part] / p[whole];
+    const best = Math.max(...c.map(rate));
+    const tied = c.filter(p => Math.abs(rate(p) - best) < 1e-9);
+    const same = tied.every(p => p[whole] === tied[0][whole]);
+    return { v: `${pct(tied[0][part], tied[0][whole])}%`, name: tied.map(p => p.name).join(' & '),
+      sub: same ? `${tied[0][part]} af ${tied[0][whole]} ${unit}` : `min. ${min} ${unit}` };
+  };
+  const wins = share('gameWins', 'finished', 'spil', 3), losses = share('gameLosses', 'finished', 'spil', 3);
+  const rWins = share('roundWins', 'rounds', 'runder', 20), rLosses = share('roundLosses', 'rounds', 'runder', 20);
   const items = [
     hi && { icon: '🏆', title: 'Højeste score i ét spil', v: fmt(hi.v), name: hi.name, sub: shortDate(hi.at) },
     lo && lo.v < 0 && { icon: '🕳️', title: 'Laveste score i ét spil', v: fmt(lo.v), name: lo.name, sub: shortDate(lo.at) },
     big && big.v > 0 && { icon: '💥', title: 'Største enkeltrunde', v: fmt(big.v), name: big.name, sub: big.label },
     hot && { icon: '🔥', title: 'Længste vinderstime', v: `${hot.v} i træk`, name: hot.name },
     cold && { icon: '🧊', title: 'Længste taberstime', v: `${cold.v} i træk`, name: cold.name },
-    wins && { icon: '🥇', title: 'Flest vundne spil', v: wins.v, name: wins.name },
-    losses && { icon: '🪦', title: 'Flest tabte spil', v: losses.v, name: losses.name },
+    wins && { icon: '🥇', title: 'Flest vundne spil', v: wins.v, name: wins.name, sub: wins.sub },
+    losses && { icon: '🪦', title: 'Flest tabte spil', v: losses.v, name: losses.name, sub: losses.sub },
+    rWins && { icon: '✅', title: 'Flest vundne runder', v: rWins.v, name: rWins.name, sub: rWins.sub },
+    rLosses && { icon: '❌', title: 'Flest tabte runder', v: rLosses.v, name: rLosses.name, sub: rLosses.sub },
   ].filter(Boolean);
   if (!items.length) return '<p class="hint">Rekorderne dukker op, når der er spillet nogle runder.</p>';
   return honorList(items.map(x => ({ icon: x.icon, title: x.title, value: x.v, who: x.name, sub: x.sub })));
@@ -385,7 +409,10 @@ function seasonAwards(players) {
     pick('comebacks', 1, p => `${p.comebacks} comeback${p.comebacks > 1 ? 's' : ''}`, 'Største comeback', '👑', 'Lå sidst, men endte i plus'),
     pick('solWins', 1, p => `${p.solWins} sol vundet`, 'Sol-mester', '☀️', 'Flest vundne sol-spil'),
     pick('hot', 3, p => `${p.hot} i træk`, 'Længste stime', '🔥', 'Flest vundne runder i træk'),
-    pick('gameWins', 1, p => `${p.gameWins} spil vundet`, 'Flest sejre', '🥇', 'Vandt flest spil'),
+    (() => {
+      const c = players.filter(p => p.finished >= 3 && p.gameWins > 0).sort((a, b) => b.gameWins / b.finished - a.gameWins / a.finished);
+      return c.length ? { icon: '🥇', title: 'Flest sejre', name: c[0].name, value: `${pct(c[0].gameWins, c[0].finished)}% af spillene`, desc: 'Vandt den største andel af sine spil' } : null;
+    })(),
     callers.length ? (x => ({ icon: '🎯', title: 'Skarpeste melder', name: x.name, value: `${x.callPct}% vundet`, desc: 'Bedst til at vinde sine meldinger' }))(callers.sort((a, b) => b.callPct - a.callPct)[0]) : null,
     pick('paid', 1, p => kr(p.paid), 'Sæsonens sponsor', '💸', 'Har betalt mest i puljen'),
   ].filter(Boolean);
@@ -422,7 +449,26 @@ function showSeasonCeremony(season, no) {
   setTimeout(() => celebrate('season'), 500);
 }
 
+// What an archetype means, and how it is given on the leaderboard.
+function archInfo(a, who) {
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+  overlay.innerHTML = `<div class="card dialog arch-info">
+    <div class="ai-emoji">${a.emoji}</div>
+    <h2>${esc(a.name)}</h2>
+    <p class="ai-desc">${esc(a.desc)}</p>
+    <p class="hint">${esc(who)} skiller sig mest ud fra gruppens gennemsnit her. På leaderboardet kan man have op til 3 arketyper og dele dem med andre – inde i et spil har hver arketype kun én ejer.</p>
+    <button class="primary" data-close>OK</button>
+  </div>`;
+  overlay.addEventListener('click', e => { if (e.target === overlay || e.target.closest('[data-close]')) overlay.remove(); });
+  document.body.appendChild(overlay);
+}
+
 // ---------- Leaderboard screen ----------
+const MIN_RANK_ROUNDS = 20;
+const strength = p => (p.rounds ? p.roundPts / p.rounds : -Infinity); // Styrketal: points per round played
+const avgPlace = p => (p.placeGames ? p.placeSum / p.placeGames : Infinity);
+const fmtDec = x => { const r = Math.round(x * 10) / 10 || 0; return (r > 0 ? '+' : '') + dec(r); };
 let statsScope = {}; // group id -> 'now' | 's0', 's1', … | 'all'
 let h2hPick = {};
 function viewStats(id) {
@@ -437,7 +483,12 @@ function viewStats(id) {
   const finishedGames = games.filter(g => g.endedAt && (g.rounds.length || g.finalScores)).length;
   const rows = moneyRows(players);
   // Player cards: everyone with a game in this scope
-  const everyone = players.filter(p => p.rounds > 0 || p.finished > 0 || p.absent > 0).sort((a, b) => b.pts - a.pts);
+  // Ranked by Styrketal = points per round played (fair with sit-outs and different attendance).
+  // Players with too few rounds come last, unranked.
+  const ranked = p => p.rounds >= minRank;
+  const listed = players.filter(p => p.rounds > 0 || p.finished > 0 || p.absent > 0);
+  const minRank = Math.max(1, Math.min(MIN_RANK_ROUNDS, Math.ceil(Math.max(0, ...listed.map(p => p.rounds)) / 2)));
+  const everyone = listed.sort((a, b) => (ranked(b) - ranked(a)) || (strength(b) - strength(a)) || (avgPlace(a) - avgPlace(b)));
   const arch = styleArchetypes(everyone.filter(p => p.rounds > 0));
   const scopeName = scope.key === 'all' ? 'alle sæsoner' : `sæson ${scope.no}`;
   const range = x => `${x.from ? shortDate(x.from) : 'start'} – ${x.current ? 'nu' : shortDate(x.to)}`;
@@ -448,7 +499,7 @@ function viewStats(id) {
 
   let money;
   if (scope.current) {
-    money = `<h2>Foreløbig stilling</h2>
+    money = `<h2>Foreløbig afregning</h2>
       ${rows.length ? standingsTable(rows) : '<p class="hint">Ingen afsluttede spil i denne sæson endnu.</p>'}
       ${rows.length ? `<button class="primary" id="endseason">Afslut sæson ${scope.no} og afregn</button>` : ''}`;
   } else if (scope.saved) {
@@ -458,7 +509,7 @@ function viewStats(id) {
       ${(sv.awards || []).length ? `<h2>Kåringer</h2>${awardList(sv.awards)}` : ''}
       ${sv.podium ? '<button id="replay">Se kåringen igen</button>' : ''}`;
   } else {
-    money = `<h2>Samlet stilling</h2>
+    money = `<h2>Samlet afregning</h2>
       ${rows.length ? standingsTable(rows) : '<p class="hint">Ingen afsluttede spil endnu.</p>'}`;
   }
 
@@ -486,29 +537,31 @@ function viewStats(id) {
       </div>
       <div class="col">
         <h2>Spillere</h2>
+        ${everyone.length ? `<p class="hint">Rangeret efter <b>styrketal</b> = point pr. runde man har spillet (min. ${minRank} runder). Så tæller det ikke, hvor mange runder man har siddet over eller været væk.</p>` : ''}
         ${everyone.map((p, idx) => {
           const a = arch.get(p) || [];
           const hot = streakInfo(p.hot);
+          const st = p.rounds ? strength(p) : null;
           return `<div class="pcard">
             <div class="pcard-head">
-              <span class="pcard-rank">${idx + 1}.</span>
+              <span class="pcard-rank">${ranked(p) ? idx + 1 + '.' : '–'}</span>
               <span class="pcard-name">${esc(p.name)}</span>
-              <span class="pcard-pts ${cls(p.pts)}">${fmt(p.pts)}</span>
+              <span class="pcard-pts ${st === null ? '' : cls(Math.round(st * 10))}">${st === null ? '–' : fmtDec(st)}<small>${st === null ? 'kun indtastede spil' : ranked(p) ? 'pr. runde' : 'for få runder'}</small></span>
             </div>
             <div class="pcard-arch">${a.length
-              ? a.map(x => `<span class="arch-chip">${x.emoji} ${x.name}</span>`).join('')
-              : '<span class="arch-chip none">Ingen arketype endnu</span>'}</div>
+              ? a.map(x => `<button class="arch-chip tap" data-arch="${x.id}" data-who="${esc(p.name)}">${x.emoji} ${x.name} <i>ⓘ</i></button>`).join('')
+              : `<span class="arch-chip none">${p.rounds < MIN_STYLE_ROUNDS ? `Arketyper fra ${MIN_STYLE_ROUNDS} runder` : 'Skiller sig ikke ud endnu'}</span>`}</div>
             <div class="pcard-stats">
               <div><b>${p.finished}</b><span>spil</span></div>
-              <div><b>${p.gameWins}</b><span>vundne spil</span></div>
-              <div><b>${p.absent}</b><span>ikke med</span></div>
               <div><b>${p.rounds}</b><span>runder</span></div>
-              <div><b>${p.rounds ? pct(p.roundWins, p.rounds) + '%' : '–'}</b><span>runder vundet</span></div>
-              <div><b>${p.calls}</b><span>meldinger</span></div>
+              <div><b class="${cls(p.pts)}">${fmt(p.pts)}</b><span>point i alt</span></div>
+              <div><b>${p.placeGames ? dec(avgPlace(p)) : '–'}</b><span>gns. placering</span></div>
+              <div><b>${p.finished ? pct(p.gameWins, p.finished) + '%' : '–'}</b><span>spil vundet</span></div>
               <div><b>${p.calls ? pct(p.callWins, p.calls) + '%' : '–'}</b><span>meldinger vundet</span></div>
-              <div><b>${p.bidCount ? dec(avgBid(p)) : '–'}</b><span>stik i snit</span></div>
+              <div><b>${p.defRounds ? pct(p.defWins, p.defRounds) + '%' : '–'}</b><span>vundet som modspiller</span></div>
+              <div><b>${p.calls ? fmtDec(p.callPts / p.calls) : '–'}</b><span>point pr. melding</span></div>
+              <div><b>${p.bidCount ? dec(avgBid(p)) : '–'}</b><span>melder i snit</span></div>
               <div><b>${p.hot}${hot ? ' ' + hot.icon.slice(0, 2) : ''}</b><span>bedste stime</span></div>
-              <div><b>${p.solWins}</b><span>sol vundet</span></div>
             </div>
           </div>`;
         }).join('') || '<p class="hint">Spil nogle runder, så dukker statistikken op her.</p>'}
@@ -517,6 +570,11 @@ function viewStats(id) {
     </div>
   `;
   app.querySelectorAll('[data-scope]').forEach(b => b.onclick = () => { statsScope[group.id] = b.dataset.scope; viewStats(group.id); });
+  // Tap an archetype tag to read what it means
+  app.querySelectorAll('[data-arch]').forEach(b => b.onclick = () => {
+    const a = ARCHETYPES.find(x => x.id === b.dataset.arch);
+    if (a) archInfo(a, b.dataset.who);
+  });
   ['h2ha', 'h2hb'].forEach(sel => {
     const el = document.getElementById(sel);
     if (el) el.onchange = () => {

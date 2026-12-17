@@ -924,3 +924,21 @@ table.score.editable tr[data-edit]:hover .edit-ic { background: rgba(243,215,126
 .table-wrap.tall::-webkit-scrollbar-thumb { background: rgba(224,190,98,.5); border-radius: 999px; }
 .table-wrap.tall::-webkit-scrollbar-thumb:hover { background: rgba(243,215,126,.8); }
 .table-wrap.tall::-webkit-scrollbar-button { display: none; height: 0; }
+
+/* Styrketal in the player card head */
+.pcard-pts { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.05; }
+.pcard-pts small { font-size: 10px; font-weight: 600; color: var(--ink-soft); letter-spacing: .02em; }
+.pcard-stats b.pos { color: var(--green-ink); }
+.pcard-stats b.neg { color: var(--red); }
+
+/* Archetype tags on the leaderboard can be tapped */
+button.arch-chip.tap { width: auto; margin: 0; cursor: pointer; text-align: left; box-shadow: none; min-height: 0; height: auto;
+  font-family: var(--body); font-size: 12.5px; font-weight: 800; letter-spacing: 0; text-transform: none; line-height: 1.4; padding: 3px 10px; border-radius: 999px;
+  background: linear-gradient(135deg, #f6df92, #d9ac4a); color: #3a2706; border: 1px solid #b8862b; align-self: flex-start; }
+button.arch-chip.tap i { font-style: normal; opacity: .55; font-size: .85em; margin-left: 2px; }
+.arch-info { text-align: center; }
+.arch-info .ai-emoji { font-size: 44px; line-height: 1; margin-bottom: 6px; }
+.arch-info .ai-desc { font-weight: 700; font-size: 16px; }
+.arch-info p.hint { font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+.arch-info h2 { font-family: var(--display); font-size: 22px; color: var(--ink); letter-spacing: 0; text-transform: none; justify-content: center; margin: 4px 0 6px; }
+.arch-info h2::after { display: none; }
