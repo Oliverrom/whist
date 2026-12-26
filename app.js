@@ -63,9 +63,9 @@ function randomCode() {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   return Array.from(crypto.getRandomValues(new Uint8Array(6)), b => abc[b % abc.length]).join('');
 }
-function newGroup(name) {
+function newGroup(name, rules) {
   const groups = loadGroups();
-  const g = { id: 'g' + Date.now().toString(36), name: name.trim() || 'Ny gruppe', members: [], code: randomCode() };
+  const g = { id: 'g' + Date.now().toString(36), name: name.trim() || 'Ny gruppe', members: [], code: randomCode(), ...(rules ? { rules } : {}) };
   groups.push(g); saveGroups(groups);
   return g;
 }
@@ -150,10 +150,57 @@ const gameDate = g => (g.finalScores ? new Date(g.createdAt).toLocaleDateString(
 const allIdx = g => g.players.map((_, i) => i);
 const seatedOf = r => r.seated || [0, 1, 2, 3];
 
-// Money: everyone pays the 75 kr buy-in; a negative score is paid on top (−40 points = 75 + 40 = 115 kr).
-const BUY_IN = 75;
-const payment = score => BUY_IN + Math.max(0, -score);
-const kr = n => `${Math.round(n)} kr`;
+// Money. Each game's rules say how it is played for:
+//  pot     – everyone pays the stake; minus points are paid on top (−40 points = 75 + 40 = 115 kr) into a shared pot
+//  between – the players settle with each other: minus points pay, plus points receive (it always adds up to 0)
+//  none    – points only
+const BUY_IN = DEFAULT_RULES.buyIn;
+// What a player pays for a game (negative = receives).
+const payment = (score, rules) => {
+  const R = normRules(rules);
+  if (R.money === 'none') return 0;
+  if (R.money === 'between') return -score * R.perPoint;
+  return R.buyIn + Math.max(0, -score) * R.perPoint;
+};
+const gameRules = g => normRules(g && g.rules);
+// The rules for your own games (not shared), kept on this phone.
+const OWN_RULES_KEY = 'whist4.ownRules';
+const loadOwnRules = () => { try { return JSON.parse(localStorage.getItem(OWN_RULES_KEY)) || null; } catch { return null; } };
+const saveOwnRules = r => localStorage.setItem(OWN_RULES_KEY, JSON.stringify(r));
+const groupRules = grp => normRules(grp ? grp.rules : loadOwnRules());
+// A plain copy of a group's rules (or your own rules), stored on every new game
+const rulesSnapshot = (grp, games) => { const R = JSON.parse(JSON.stringify(groupRules(grp))); if (games) R.games = games.slice(); return R; };
+// An amount with the rules' currency: 12 kr, 2,5 €
+const kr = (n, rules) => {
+  const v = Math.round(n * 100) / 100;
+  return `${Number.isInteger(v) ? v : v.toFixed(2).replace('.', ',')} ${normRules(rules).currency}`;
+};
+const hasMoney = rules => normRules(rules).money !== 'none';
+// "betaler 75 kr" / "får 12 kr" / "" (no money)
+const payLabel = (score, rules) => {
+  if (!hasMoney(rules)) return '';
+  const p = payment(score, rules);
+  return p < 0 ? `får ${kr(-p, rules)}` : p > 0 ? `betaler ${kr(p, rules)}` : 'går lige op';
+};
+const payText = R => R.money === 'none' ? 'ingen penge, kun point'
+  : R.money === 'between' ? `I afregner med hinanden: ${kr(R.perPoint, R)} pr. point`
+  : `${kr(R.buyIn, R)} indskud + ${kr(R.perPoint, R)} pr. minuspoint`;
+// Who pays whom, with as few transfers as possible. balances: [{ name, pay }] where pay > 0 owes and pay < 0 receives.
+function settleUp(balances) {
+  const owe = balances.filter(b => b.pay > 0.004).map(b => ({ ...b })).sort((a, b) => b.pay - a.pay);
+  const get = balances.filter(b => b.pay < -0.004).map(b => ({ ...b, pay: -b.pay })).sort((a, b) => b.pay - a.pay);
+  const out = [];
+  for (let i = 0, j = 0; i < owe.length && j < get.length;) {
+    const x = Math.min(owe[i].pay, get[j].pay);
+    out.push({ from: owe[i].name, to: get[j].name, amount: Math.round(x * 100) / 100 });
+    owe[i].pay -= x; get[j].pay -= x;
+    if (owe[i].pay < 0.005) i++;
+    if (get[j].pay < 0.005) j++;
+  }
+  return out;
+}
+const transfersHtml = (list, rules) => list.length ? `<div class="card transfers">${list.map(t =>
+  `<div class="tr-row"><span><b>${esc(t.from)}</b> betaler <b>${esc(t.to)}</b></span><b class="tr-amt">${kr(t.amount, rules)}</b></div>`).join('')}</div>` : '';
 
 function totals(game) {
   if (game.finalScores) return game.finalScores.slice(); // result entered directly, no rounds
@@ -161,7 +208,7 @@ function totals(game) {
   game.rounds.forEach(r => r.points.forEach((p, i) => (t[i] += p)));
   return t;
 }
-const payments = game => totals(game).map(payment);
+const payments = game => totals(game).map(x => payment(x, game.rules));
 function playedCounts(game) {
   const c = game.players.map(() => 0);
   game.rounds.forEach(r => seatedOf(r).forEach(i => c[i]++));
@@ -249,12 +296,118 @@ let pendingBreaks = {};  // player index -> 'shatter' | 'smoke', shown once on t
 function personHtml(g, i, archId, streak) {
   const n = g.players.length;
   const v = seatInward(i, n);
-  const off = n > 8 ? 12 : n >= 7 ? 22 : 32;
+  const off = 0; // on a chair behind the rail, not nudged in over the table
   const pos = `--ix:${(v.x * off).toFixed(1)}px;--iy:${(v.y * off).toFixed(1)}px`;
   const brk = pendingBreaks[i];
   return `<div class="person" style="--rot:${seatRotation(i, n)}deg;${pos}">${avatarSvg(i, archId)}</div>
     ${streak ? `<div class="person-fx" style="${pos}">${seatFx(streak)}</div>` : ''}
     ${brk ? `<div class="person-fx" style="${pos}">${breakFx(brk)}</div>` : ''}`;
+}
+// Dealer button: on the felt in front of the dealer, a little to the side of the person.
+// Dealer button: right next to the dealer, at their shoulder, on the side away from their name plate.
+function dealerOffset(g, i) {
+  const n = g.players.length;
+  const v = seatInward(i, n);
+  const [side, inward] = n > 8 ? [28, 10] : n >= 7 ? [34, 18] : [44, 26]; // at the shoulder, angled in towards the table
+  let t = { x: -v.y, y: v.x };
+  const up = plateAbove(g, i) ? -1 : 1; // the side away from the plate: up if the plate is below, down if above
+  if (t.y * up > 0.001 || (Math.abs(t.y) <= 0.001 && t.x < 0)) t = { x: -t.x, y: -t.y };
+  return { dx: t.x * side + v.x * inward, dy: t.y * side + v.y * inward };
+}
+function dealerBtn(g, i) {
+  const { dx, dy } = dealerOffset(g, i);
+  return `<div class="dealer-btn" style="--dx:${dx.toFixed(1)}px;--dy:${dy.toFixed(1)}px" aria-label="Giver">G</div>`;
+}
+
+// ---------- Motion after a round is saved (played once, on the game screen) ----------
+// pendingMotion = { prev: totals before the round, from: who dealt it (or null), winners: [seat indexes] }
+let pendingMotion = null;
+const reducedMotion = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+// Count a number on a plate up (or down) from its old value. Returns when it lands (ms).
+function countUp(el, from, to, delay, dur = 650) {
+  if (from === to) return 0;
+  const set = v => { el.textContent = v; el.className = 'seat-pts ' + cls(v); };
+  set(from);
+  let t0 = null; // the clock starts on the first frame, like the card animations do
+  const step = now => {
+    if (!el.isConnected) return;
+    if (t0 === null) t0 = now + delay;
+    const p = Math.min(1, Math.max(0, (now - t0) / dur));
+    set(Math.round(from + (to - from) * (1 - Math.pow(1 - p, 3))));
+    if (p < 1) requestAnimationFrame(step);
+    else { el.classList.add('landed'); el.addEventListener('animationend', () => el.classList.remove('landed'), { once: true }); }
+  };
+  requestAnimationFrame(step);
+  return delay + dur;
+}
+// Plays the card flight, the count-up and the dealer button moving on. Returns the total time in ms.
+function playRoundMotion(g, m) {
+  const table = app.querySelector('.g-table .round-table');
+  if (!table || reducedMotion()) return 0;
+  const seat = i => table.querySelector(`[data-player="${i}"]`);
+  const tb = table.getBoundingClientRect();
+  const mid = el => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2 - tb.left, r.top + r.height / 2 - tb.top]; };
+  const personMid = i => { const s = seat(i); return s ? mid(s.querySelector('.person') || s) : null; };
+  // 1) a card glides from the dealer to each winner
+  let land = 0;
+  const start = m.from != null ? personMid(m.from) : null;
+  if (start) {
+    const FLY = 620;
+    m.winners.filter(w => w !== m.from).forEach((w, k) => {
+      const end = personMid(w);
+      if (!end) return;
+      const [x0, y0] = start, dx = end[0] - x0, dy = end[1] - y0;
+      const red = k % 2 === 1;
+      const c = document.createElement('div');
+      c.className = 'fly-card' + (red ? ' r' : '');
+      c.textContent = red ? '♥' : '♠';
+      c.style.left = x0 + 'px'; c.style.top = y0 + 'px';
+      table.appendChild(c);
+      const delay = 140 + k * 70;
+      const spin = (dx >= 0 ? 1 : -1) * 14;
+      c.animate([
+        { transform: 'translate(-50%, -50%) rotate(0) scale(.5)', opacity: 0 },
+        { transform: 'translate(-50%, -50%) rotate(0) scale(1)', opacity: 1, offset: .12 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${spin}deg) scale(1)`, opacity: 1, offset: .82 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) rotate(${spin}deg) scale(.6)`, opacity: 0 },
+      ], { duration: FLY, delay, easing: 'cubic-bezier(.65, 0, .35, 1)', fill: 'both' }).onfinish = () => c.remove();
+      land = Math.max(land, delay + FLY * .82);
+    });
+  }
+  // 2) the points count to their new totals as the cards land
+  const t = totals(g);
+  let done = land;
+  g.players.forEach((_, i) => {
+    const el = seat(i) && seat(i).querySelector('.seat-pts');
+    if (el && m.prev[i] !== undefined) done = Math.max(done, countUp(el, m.prev[i], t[i], land ? land - 120 : 80));
+  });
+  // 3) the dealer button slides on to the next dealer
+  const btn = table.querySelector('.dealer-btn');
+  const oldSeat = m.from != null ? seat(m.from) : null;
+  const newSeat = btn && btn.closest('[data-player]');
+  if (btn && oldSeat && newSeat && newSeat !== oldSeat) {
+    const nw = mid(newSeat), o = mid(oldSeat);
+    const offNew = dealerOffset(g, +newSeat.dataset.player), offOld = dealerOffset(g, m.from);
+    const ddx = o[0] + offOld.dx - (nw[0] + offNew.dx), ddy = o[1] + offOld.dy - (nw[1] + offNew.dy);
+    const base = `translate(-50%, -50%) translate(${offNew.dx}px, ${offNew.dy}px)`;
+    const GLIDE = 560, delay = Math.max(250, land);
+    btn.animate([
+      { transform: `${base} translate(${ddx}px, ${ddy}px)` },
+      { transform: `${base} translate(${ddx * .5}px, ${ddy * .5}px) scale(1.12)`, offset: .5 },
+      { transform: base },
+    ], { duration: GLIDE, delay, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' });
+    done = Math.max(done, delay + GLIDE);
+  }
+  // 4) the newest stretch of each line on the chart draws itself in
+  app.querySelectorAll('.felt-chart .seg-new').forEach(l => {
+    const len = l.getTotalLength ? l.getTotalLength() : 0;
+    if (!len) return;
+    l.animate([{ strokeDasharray: `${len}`, strokeDashoffset: len }, { strokeDasharray: `${len}`, strokeDashoffset: 0 }],
+      { duration: 520, delay: Math.max(200, land - 100), easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' });
+  });
+  app.querySelectorAll('.felt-chart .end').forEach(c => c.animate([{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1)' }],
+    { duration: 300, delay: Math.max(200, land - 100) + 420, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' }));
+  return done;
 }
 // The name pill sits directly below the person, so it never covers them.
 function plateStyle(g, i) {
@@ -264,10 +417,12 @@ function plateStyle(g, i) {
     const out = -(16 + Math.abs(v.x) * 28); // pills are wide, so push side ones further out
     return `--ox:${(v.x * out).toFixed(1)}px;--oy:${(v.y * out).toFixed(1)}px`;
   }
-  const off = n >= 7 ? 22 : 32;   // same nudge as the person
-  const below = n >= 7 ? 30 : 44; // half the person's height + a small gap
-  return `--ox:${(v.x * off).toFixed(1)}px;--oy:${(v.y * off + below).toFixed(1)}px`;
+  const gap = n >= 7 ? 30 : 44; // half the person's height + a small gap
+  // top half of the table: the plate goes behind the person (above), so it never covers the table
+  return `--ox:0px;--oy:${plateAbove(g, i) ? -gap : gap}px`;
 }
+// Seats in the top half of the table have their plate above the person, the rest below.
+function plateAbove(g, i) { const n = g.players.length; return n <= 8 && seatInward(i, n).y > 0.3; }
 function celebrate(kind = 'game') {
   feedback(kind); // fanfare + vibration
   if (typeof confetti !== 'function') return; // library not loaded (e.g. offline) - skip quietly
@@ -304,10 +459,26 @@ function alignScoreToTable() {
   const felt = app.querySelector('.game-grid .g-table .felt');
   if (!right || !felt) return;
   right.style.marginTop = '';
+  const cards0 = app.querySelector('.game-grid .g-cards'); if (cards0) cards0.style.marginTop = '';
+  right.querySelectorAll('h2').forEach(h => (h.style.marginTop = ''));
   if (getComputedStyle(app.querySelector('.game-grid')).display !== 'grid') return;
   const f = felt.getBoundingClientRect(), r = right.getBoundingClientRect();
   const shift = (f.top + f.height / 2) - (r.top + r.height / 2);
   right.style.marginTop = Math.max(0, Math.round(shift)) + 'px';
+  // the archetypes' heading lines up with the chart's heading on the right
+  const cards = app.querySelector('.game-grid .g-cards'), ch = [...right.querySelectorAll('h2')].find(h => h.nextElementSibling && h.nextElementSibling.classList.contains('chart'));
+  if (cards && ch) {
+    cards.style.marginTop = ''; ch.style.marginTop = '';
+    const d = Math.round(ch.getBoundingClientRect().top - cards.getBoundingClientRect().top);
+    // move whichever heading sits higher down to the other one
+    if (d > 0) cards.style.marginTop = d + 'px';
+    else if (d < 0) {
+      ch.style.marginTop = (parseFloat(getComputedStyle(ch).marginTop) - d) + 'px';
+      // pushing the chart down can move things around it, so measure once more and correct the rest
+      const d2 = Math.round(ch.getBoundingClientRect().top - cards.getBoundingClientRect().top);
+      if (d2) ch.style.marginTop = (parseFloat(ch.style.marginTop) - d2) + 'px';
+    }
+  }
 }
 window.addEventListener('resize', () => alignScoreToTable());
 
@@ -332,6 +503,14 @@ function setDealer(g, i) {
   g.firstDealer = (((i - g.rounds.length) % n) + n) % n;
 }
 
+// Hover bubble over a person at the table (computers): their streak and archetype.
+// On a phone, tapping the person opens the player card, which shows the same.
+function seatTip(arch, s, below) {
+  const lines = [];
+  if (s) lines.push(`<span class="st-row">${emblem(s.kind === 'hot' ? 'flame' : 'snow')}${s.kind === 'hot' ? 'Vundet' : 'Tabt'} ${s.n} i træk</span>`);
+  if (arch.length) lines.push(`<span class="st-row">${emblem(arch[0].emoji)}${esc(arch[0].name)}</span>`);
+  return lines.length ? `<div class="seat-tip ${below ? 'below' : ''}" role="tooltip">${lines.join('')}</div>` : '';
+}
 function viewGame(id) {
   const g = getGame(id);
   if (!g) return go('#');
@@ -342,7 +521,7 @@ function viewGame(id) {
   let endHint = '';
   const behind = g.rounds.length ? behindPlayers(g) : [];
   if (behind.length) {
-    endHint = `<div class="notice">⚠ Mangler runder: ${behind.map(b => `<b>${esc(b.name)}</b> ${b.missing}`).join(' · ')}</div>`;
+    endHint = `<div class="notice">${icon('warning')} Mangler runder: ${behind.map(b => `<b>${esc(b.name)}</b> ${b.missing}`).join(' · ')}</div>`;
   }
   const next = nextSeated(g);
   const choosing = extra && !g.rounds.length; // pick the 4 who start, before round 1
@@ -350,30 +529,37 @@ function viewGame(id) {
   let table;
   let cardsRow = '';
   if (choosing) {
-    table = `<p class="hint center">Tryk på de 4 spillere der starter. Derefter rykker det automatisk én plads med uret hver runde.</p>
+    table = `<p class="hint center">Vælg de fire spillere, der starter. Derefter rykker bordet én plads med uret for hver runde.</p>
       ${roundTable(g.players.length, i => `${personHtml(g, i, null)}
-          <div class="plate" style="${plateStyle(g, i)}"><span class="seat-name">${esc(g.players[i])}</span>
+          <div class="plate ${plateAbove(g, i) ? 'above' : ''}" style="${plateStyle(g, i)}"><span class="seat-name">${esc(g.players[i])}</span>
           ${next.includes(i) ? '<span class="pl-tag">starter</span>' : ''}</div>`,
         { cls: i => 'avatar-seat tap ' + (next.includes(i) ? 'on' : ''), attr: i => `data-start="${i}"`,
-          center: `<div class="suits">${suitsHtml}</div><div class="felt-title">${next.length}/4 valgt</div>` })}`;
+          center: `<div class="felt-kicker">Startere</div><div class="felt-num">${next.length}/4</div><div class="felt-rule">♠</div><div class="felt-who">valgt</div>` })}`;
   } else {
     const live = gameLive(g); // archetypes + streaks for this game
     const dealer = ready ? dealerOf(g, g.rounds.length) : -1;
+    // who bids first: the first player at the table clockwise after the dealer
+    let first = -1;
+    if (dealer >= 0) for (let k = 1; k <= g.players.length; k++) { const j = (dealer + k) % g.players.length; if (next.includes(j)) { first = j; break; } }
     table = roundTable(g.players.length, i => {
       const a = live.archetypes[i];
       const s = live.streakLevel[i];
-      return `${personHtml(g, i, a[0] ? a[0].id : null, s)}
-        <div class="plate" style="${plateStyle(g, i)}" title="${a.length ? esc(a[0].name) : ''}">
-          ${a.length ? `<span class="pl-arch">${a[0].emoji}</span>` : ''}
+      return `${personHtml(g, i, a[0] ? a[0].id : null, s)}${i === dealer ? dealerBtn(g, i) : ''}
+        ${seatTip(a, s, plateAbove(g, i))}
+        <div class="plate ${plateAbove(g, i) ? 'above' : ''}" style="${plateStyle(g, i)}">
+          ${a.length ? `<span class="pl-arch">${emblem(a[0].emoji)}</span>` : ''}
           <span class="seat-name">${esc(g.players[i])}</span>
           <span class="seat-pts ${cls(t[i])}">${t[i]}</span>
-          ${extra && !next.includes(i) ? `<span class="pl-tag">${i === dealer ? 'giver' : 'over'}</span>` : ''}
+          ${(() => { // one caption line under the plate: sitting over / bids first, and a streak count
+            const word = extra && !next.includes(i) ? (i === dealer ? 'giver' : 'over') : i === first ? 'melder først' : '';
+            return word ? `<span class="pl-tag ${i === first ? 'first' : ''}">${word}</span>` : '';
+          })()}
         </div>`;
     }, {
       cls: i => ['avatar-seat tap', extra && !next.includes(i) ? 'out' : '', live.streakLevel[i] ? live.streakLevel[i].kind + live.streakLevel[i].level : ''].join(' '),
       attr: i => `data-player="${i}"`,
-      center: `<div class="suits">${suitsHtml}</div><div class="felt-title">Runde ${g.rounds.length + 1}</div>
-        ${dealer >= 0 ? `<div class="felt-sub">${esc(g.players[dealer])} giver</div>` : ''}`,
+      center: `<div class="felt-kicker">Runde</div><div class="felt-num">${g.rounds.length + 1}</div><div class="felt-rule">♠</div>
+        ${dealer >= 0 ? `<div class="felt-who"><span>Giver</span>${esc(g.players[dealer])}</div>` : ''}`,
     });
     cardsRow = archCardsRow(g, live);
   }
@@ -382,8 +568,8 @@ function viewGame(id) {
   app.innerHTML = `${gameCodeBar(g)}<div class="game-grid">
     <div class="g-table">${table}</div>
     <div class="g-new"><button class="primary" data-go="#round/${id}" ${ready ? '' : 'disabled'}>+ Ny runde</button></div>
+    ${cardsRow ? `<div class="g-cards">${cardsRow}</div>` : ''}
     <div class="g-right">
-      ${cardsRow ? `<div class="g-cards">${cardsRow}</div>` : ''}
       <div class="g-score">${scoreTable(g, { editable: true })}${endHint}${scoreChart(g)}</div>
     </div>
     <div class="g-btns"><div class="row">
@@ -399,7 +585,13 @@ function viewGame(id) {
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(alignScoreToTable));
   app.querySelectorAll('[data-player]').forEach(s => s.onclick = () => showPlayerSheet(g, +s.dataset.player));
   app.querySelectorAll('[data-edit]').forEach(tr => tr.onclick = () => go(`#round/${id}/${tr.dataset.edit}`));
-  if (pendingEvents.length) { showEvents(pendingEvents); pendingEvents = []; }
+  // After saving a round: play the motion first, then any streak / archetype pop-ups.
+  const motion = pendingMotion; pendingMotion = null;
+  const wait = motion && !choosing ? playRoundMotion(g, motion) : 0;
+  if (pendingEvents.length) {
+    const ev = pendingEvents, here = location.hash; pendingEvents = [];
+    if (wait) setTimeout(() => { if (location.hash === here) showEvents(ev); }, wait + 150); else showEvents(ev);
+  }
   pendingBreaks = {};
   app.querySelectorAll('[data-start]').forEach(s => s.onclick = () => {
     const i = +s.dataset.start;
@@ -410,9 +602,15 @@ function viewGame(id) {
     g.startSeats = sel; updateGame(g); viewGame(id);
   });
   const undo = document.getElementById('undo');
-  if (undo) undo.onclick = () => askConfirm('Slet sidste runde?', () => {
-    g.rounds.pop(); updateGame(g); viewGame(id);
-  }, 'Slet');
+  if (undo) undo.onclick = () => {
+    const k = g.rounds.length, gone = g.rounds.pop();
+    updateGame(g); viewGame(id);
+    showUndo(`Runde ${k} er fjernet`, () => {
+      const g2 = getGame(id); if (!g2) return;
+      if (!g2.rounds.some(x => x.id && x.id === gone.id)) { g2.rounds.push(gone); updateGame(g2); }
+      if (location.hash === '#game/' + id) viewGame(id);
+    });
+  };
   document.getElementById('end').onclick = () => {
     if (!canEnd(g)) return;
     const b = behindPlayers(g);
@@ -430,9 +628,9 @@ const PENCIL = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="tru
 function scoreTable(g, opts = {}) {
   if (g.finalScores) {
     return `<h2>Indtastet resultat</h2><div class="table-wrap"><table class="score">
-      <tr><th class="game-col">Spiller</th><th>Point</th><th>Betaler</th></tr>
+      <tr><th class="game-col">Spiller</th><th>Point</th>${hasMoney(g.rules) ? '<th>Penge</th>' : ''}</tr>
       ${g.players.map((p, i) => `<tr><td class="game" style="color:var(--text);font-size:14px">${esc(p)}</td>
-        <td class="${cls(g.finalScores[i])}">${fmt(g.finalScores[i])}</td><td>${kr(payment(g.finalScores[i]))}</td></tr>`).join('')}
+        <td class="${cls(g.finalScores[i])}">${fmt(g.finalScores[i])}</td>${hasMoney(g.rules) ? `<td>${payLabel(g.finalScores[i], g.rules)}</td>` : ''}</tr>`).join('')}
     </table></div>`;
   }
   if (!g.rounds.length) return '<p class="hint" style="text-align:center">Ingen runder endnu.</p>';
@@ -440,7 +638,7 @@ function scoreTable(g, opts = {}) {
   const n = g.players.length;
   return `<h2>Runder</h2>
     <div class="table-wrap ${g.rounds.length > 8 ? 'tall' : ''}"><table class="score ${n > 5 ? 'many' : ''} ${opts.editable ? 'editable' : ''}">
-    <tr><th class="game-col">Spil</th>${g.players.map(p => `<th>${esc(p)}</th>`).join('')}${opts.editable ? '<th class="edit-col"></th>' : ''}</tr>
+    <tr><th class="game-col" aria-label="Runde"></th>${g.players.map(p => `<th>${esc(p)}</th>`).join('')}${opts.editable ? '<th class="edit-col"></th>' : ''}</tr>
     ${g.rounds.map((r, k) => {
       const seated = seatedOf(r);
       return `<tr ${opts.editable ? `data-edit="${k}" title="Ret runde ${k + 1}"` : ''}>
@@ -450,45 +648,121 @@ function scoreTable(g, opts = {}) {
     </tr>`;
     }).join('')}
     <tr class="total"><td class="game">Total</td>${t.map(x => `<td class="${cls(x)}">${x}</td>`).join('')}${opts.editable ? '<td class="edit-col"></td>' : ''}</tr>
-    ${g.endedAt ? `<tr class="pay"><td class="game">Betaler</td>${t.map(x => `<td>${payment(x)}</td>`).join('')}${opts.editable ? '<td class="edit-col"></td>' : ''}</tr>` : ''}
   </table></div>
-  ${g.endedAt ? `<p class="hint">Betaler = ${BUY_IN} kr indskud + evt. minuspoint (kr).</p>` : ''}`;
+  `;
 }
 
 // Line chart of each player's running score, round by round (from 2 rounds on).
-const CHART_COLORS = ['#f3d77e', '#ff8a6b', '#7cc4ff', '#9be38f', '#d79bff', '#ffb347', '#5ee0d0', '#ff7eb6'];
+// Player colours on the felt: validated for colour-blind separation and contrast on the dark felt
+// (dataviz validator, dark mode, surface #123a28). Fixed order: player 1 is always brass gold.
+const CHART_COLORS = ['#d4a03a', '#d24f5c', '#5b8ad6', '#55b985', '#cf7433', '#a27bcc', '#9aab3c', '#cc7399']; // gold, red, blue, green, copper, plum, olive, rose (CVD-checked on the felt)
+const signed = v => (v > 0 ? '+' + v : v < 0 ? '−' + Math.abs(v) : '0');
+// Smooth line through the points that never bulges past them (monotone cubic). Returns one
+// "C …" segment per step, so the newest step can be drawn on its own.
+function smoothSegs(P) {
+  const n = P.length, d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d[i] = (P[i + 1][1] - P[i][1]) / (P[i + 1][0] - P[i][0]);
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], q = a * a + b * b;
+    if (q > 9) { const t = 3 / Math.sqrt(q); m[i] = t * a * d[i]; m[i + 1] = t * b * d[i]; }
+  }
+  const f = v => v.toFixed(1);
+  return P.slice(0, -1).map((p, i) => {
+    const [x0, y0] = p, [x1, y1] = P[i + 1], h = (x1 - x0) / 3;
+    return `C${f(x0 + h)},${f(y0 + m[i] * h)} ${f(x1 - h)},${f(y1 - m[i + 1] * h)} ${f(x1)},${f(y1)}`;
+  });
+}
 function scoreChart(g) {
   if (g.finalScores || g.rounds.length < 2) return '';
-  const n = g.players.length;
   const series = g.players.map(() => [0]);
   g.rounds.forEach(r => series.forEach((s, i) => s.push(s[s.length - 1] + (r.points[i] || 0))));
   const all = series.flat();
   let lo = Math.min(0, ...all), hi = Math.max(0, ...all);
   if (hi - lo < 10) { hi += 5; lo -= 5; }
+  const pad = (hi - lo) * .08; hi += pad; lo -= pad;
   const phone = window.innerWidth < 600; // draw at about the real size, so the labels stay readable
-  const W = phone ? 330 : 540, H = phone ? 200 : 240, L = 34, R = 10, T = 12, B = 24;
-  const x = k => L + (k * (W - L - R)) / g.rounds.length;
+  const W = phone ? 340 : 560, H = phone ? 230 : 270, L = 30, R = phone ? 74 : 92, T = 26, B = 26;
+  const rounds = g.rounds.length;
+  const x = k => L + (k * (W - L - R)) / rounds;
   const y = v => T + ((hi - v) * (H - T - B)) / (hi - lo);
-  // a few round numbers on the y axis
   const stepRaw = (hi - lo) / 4, mag = 10 ** Math.floor(Math.log10(stepRaw));
   const step = [1, 2, 5, 10].map(m => m * mag).find(s => s >= stepRaw);
   const ticks = [];
   for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
-  const xEvery = Math.ceil(g.rounds.length / (phone ? 6 : 10));
-  const xTicks = Array.from({ length: g.rounds.length + 1 }, (_, k) => k).filter(k => k % xEvery === 0 || k === g.rounds.length);
+  const xEvery = Math.ceil(rounds / (phone ? 6 : 10));
+  const xTicks = Array.from({ length: rounds + 1 }, (_, k) => k).filter(k => k % xEvery === 0 || k === rounds);
   const color = i => CHART_COLORS[i % CHART_COLORS.length];
+  const final = series.map(s => s[s.length - 1]);
+  const best = Math.max(...final);
+  const P = s => s.map((v, k) => [x(k), y(v)]);
+  const M = p => `M${p[0].toFixed(1)},${p[1].toFixed(1)}`;
+  // names at the line ends, pushed apart so they never sit on top of each other
+  const gapY = phone ? 13 : 15;
+  const labels = final.map((v, i) => ({ i, y: y(v) })).sort((a, b) => a.y - b.y);
+  labels.forEach((l, k) => { if (k && l.y < labels[k - 1].y + gapY) l.y = labels[k - 1].y + gapY; });
+  const over = labels.length ? labels[labels.length - 1].y - (H - B) : 0;
+  if (over > 0) labels.forEach(l => (l.y -= over));
+  labels.forEach((l, k) => { if (k && l.y < labels[k - 1].y + gapY) l.y = labels[k - 1].y + gapY; });
+  const short = p => (p.length > 8 ? p.slice(0, 7) + '…' : p);
+  const z = y(0);
+  // standings under the chart, best first
+  const order = final.map((v, i) => i).sort((a, b) => final[b] - final[a]);
   return `<h2>Udvikling</h2>
-  <div class="chart">
-    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Stillingen runde for runde">
+  <div class="chart felt-chart ornate">
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Stillingen runde for runde"
+      data-series='${JSON.stringify(series)}' data-names='${esc(JSON.stringify(g.players))}' data-l="${L}" data-r="${R}" data-w="${W}">
+      <rect x="${L}" y="${T}" width="${W - L - R}" height="${Math.max(0, z - T)}" class="band-up"/>
+      <rect x="${L}" y="${z}" width="${W - L - R}" height="${Math.max(0, H - B - z)}" class="band-down"/>
       ${ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="${v === 0 ? 'zero' : 'grid'}"/>
-        <text x="${L - 6}" y="${y(v) + 4}" class="ylab">${v}</text>`).join('')}
-      ${xTicks.map(k => `<text x="${x(k)}" y="${H - 6}" class="xlab">${k}</text>`).join('')}
-      ${series.map((s, i) => `<polyline points="${s.map((v, k) => `${x(k).toFixed(1)},${y(v).toFixed(1)}`).join(' ')}"
-        stroke="${color(i)}" class="line"/>
-        <circle cx="${x(s.length - 1)}" cy="${y(s[s.length - 1])}" r="4.5" fill="${color(i)}"/>`).join('')}
+        <text x="${L - 7}" y="${y(v) + 4}" class="ylab ${v === 0 ? 'z' : ''}">${signed(v)}</text>`).join('')}
+      ${xTicks.map(k => `<text x="${x(k)}" y="${H - 8}" class="xlab">${k}</text>`).join('')}
+      <text x="${W - R}" y="${H - 8}" dx="14" class="xcap">runde</text>
+      ${series.map((s, i) => {
+        const p = P(s), seg = smoothSegs(p), lead = final[i] === best && best > 0;
+        const full = M(p[0]) + seg.join(''), older = M(p[0]) + seg.slice(0, -1).join(''), newest = M(p[p.length - 2]) + seg[seg.length - 1];
+        return `<g class="series ${lead ? 'lead' : ''}" style="--c:${color(i)}">
+          <path d="${full}" class="under"/>${seg.length > 1 ? `<path d="${older}" class="line"/>` : ''}<path d="${newest}" class="line seg-new"/>
+          ${rounds <= 24 ? p.slice(1, -1).map(q => `<circle cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}" r="2.4" class="pt"/>`).join('') : ''}
+          <circle cx="${x(rounds)}" cy="${y(final[i])}" r="${lead ? 5 : 4}" class="end"/>
+          ${lead ? `<g class="crown" transform="translate(${(x(rounds) - 8).toFixed(1)} ${(y(final[i]) - 20).toFixed(1)}) scale(.68)"><path d="M3 15L2 5l5.5 4L12 2l4.5 7L22 5l-1 10z"/><path d="M3 15h18" class="crown-band"/></g>` : ''}
+        </g>`;
+      }).join('')}
+      ${labels.map(l => `<g class="end-label ${final[l.i] === best && best > 0 ? 'lead' : ''}" transform="translate(${x(rounds) + 10} ${l.y.toFixed(1)})">
+        ${Math.abs(l.y - y(final[l.i])) > 2 ? `<line x1="-8" y1="${(y(final[l.i]) - l.y).toFixed(1)}" x2="-2" y2="0" class="leader"/>` : ''}
+        <text y="4"><tspan class="nm">${esc(short(g.players[l.i]))}</tspan> <tspan class="v ${cls(final[l.i])}">${signed(final[l.i])}</tspan></text>
+      </g>`).join('')}
+      <line class="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" style="display:none"/>
+      <rect class="hit" x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/>
     </svg>
-    <div class="chart-legend">${g.players.map((p, i) => `<span><i style="background:${color(i)}"></i>${esc(p)} <b class="${cls(series[i][series[i].length - 1])}">${fmt(series[i][series[i].length - 1])}</b></span>`).join('')}</div>
+    <div class="chart-tip" hidden></div>
+    <div class="chart-legend">${order.map((i, k) => `<span class="${final[i] === best && best > 0 ? 'lead' : ''}"><em>${k + 1}</em><i style="background:${color(i)}"></i>${esc(g.players[i])} <b class="${cls(final[i])}">${signed(final[i])}</b></span>`).join('')}</div>
   </div>`;
+}
+// Hover / touch on the chart: a brass crosshair and the standings after that round.
+document.addEventListener('pointermove', e => chartHover(e));
+document.addEventListener('pointerdown', e => chartHover(e));
+document.addEventListener('pointerleave', e => { if (e.target.closest && e.target.closest('.felt-chart')) chartHover(null, e.target.closest('.felt-chart')); }, true);
+function chartHover(e, leaving) {
+  const box = leaving || (e && e.target.closest && e.target.closest('.felt-chart'));
+  if (!box) return;
+  const svg = box.querySelector('svg'), tip = box.querySelector('.chart-tip'), cross = svg.querySelector('.cross');
+  if (leaving || !e.target.closest('svg')) { tip.hidden = true; cross.style.display = 'none'; return; }
+  const series = JSON.parse(svg.dataset.series), names = JSON.parse(svg.dataset.names);
+  const L = +svg.dataset.l, R = +svg.dataset.r, W = +svg.dataset.w;
+  const rect = svg.getBoundingClientRect(), sx = (e.clientX - rect.left) * (W / rect.width);
+  const rounds = series[0].length - 1;
+  const k = Math.max(0, Math.min(rounds, Math.round(((sx - L) / (W - L - R)) * rounds)));
+  const cx = L + (k * (W - L - R)) / rounds;
+  cross.setAttribute('x1', cx); cross.setAttribute('x2', cx); cross.style.display = '';
+  const rows = series.map((s, i) => ({ i, v: s[k] })).sort((a, b) => b.v - a.v);
+  tip.innerHTML = `<div class="tt-h">${k ? 'Efter runde ' + k : 'Start'}</div>${rows.map(r => `<div><i style="background:${CHART_COLORS[r.i % CHART_COLORS.length]}"></i>${esc(names[r.i])}<b class="${cls(r.v)}">${signed(r.v)}</b></div>`).join('')}`;
+  tip.hidden = false;
+  const px = (cx / W) * rect.width, bw = box.getBoundingClientRect();
+  const left = rect.left - bw.left + px, tw = tip.offsetWidth;
+  tip.style.left = Math.max(6, Math.min(bw.width - tw - 6, left + (left > bw.width / 2 ? -tw - 12 : 12))) + 'px';
 }
 
 // Round entry. The draft lives in memory while the user fills it in.
@@ -519,8 +793,16 @@ function viewRound(id, editK) {
     // bidder = who melds (highest bid). partner: null = not chosen yet, -1 = plays alone (1 mod 3)
     draft = editing !== null ? draftFromRound(g, editing)
       : { gameId: id, edit: null, seated: nextSeated(g), type: null, bid: null, clubs: false, bidder: null, partner: null, stik: null, won: null, joined: [], joinDone: false, results: {} };
+    // A new round starts with the last round's game and bid already chosen: a repeat is two taps.
+    const last = editing === null && g.rounds[g.rounds.length - 1];
+    if (last && gameRules(g).games.includes(last.type)) {
+      const lt = gameType(last.type);
+      draft.type = last.type; draft.bid = lt.table ? last.bid : null; draft.clubs = lt.table ? !!last.clubs : false;
+      draft.remembered = true;
+    }
   }
   const d = draft;
+  const R = gameRules(g); // this game's own games and points
   const gt = d.type && gameType(d.type);
   // Sol games: one person melds, others may join (each plays their own sol), then win/lose per person.
   const isSol = !!gt && !gt.table;
@@ -529,8 +811,6 @@ function viewRound(id, editK) {
     : isSol ? [d.bidder, ...d.joined]
     : d.partner === null || d.partner < 0 ? [d.bidder] : [d.bidder, d.partner];
   const extra = n > 4;
-  let num = 0;
-  const step = () => ++num;
 
   const chip = (attr, val, on, label) => `<button data-${attr}="${val}" class="${on ? 'on' : ''}">${label}</button>`;
 
@@ -542,54 +822,54 @@ function viewRound(id, editK) {
   }
   const seatedDone = d.seated.length === 4;
   if (seatedDone) {
-    html += `<h2>${step()}. Hvilket spil?</h2>
-      <div class="chips cards">${GAME_TYPES.map(t => {
+    html += `<h2>Hvilket spil?</h2>
+      <div class="chips cards">${GAME_TYPES.filter(t => R.games.includes(t.id) || d.type === t.id).map(t => {
         const [corner, sym, red] = TYPE_ICON[t.id];
         return chip('type', t.id, d.type === t.id,
-          `<span class="corner ${red}">${corner}</span><span class="sym ${red}">${sym}</span><span>${t.name}</span>`);
+          `<span class="corner ${red}">${corner}</span><span class="sym ${red}">${sym}</span><span>${t.name}</span><span class="corner br ${red}" aria-hidden="true">${corner}</span>`);
       }).join('')}</div>`;
   }
   const leftEnd = html.length; // on wide screens: game choice left, the rest right
   if (seatedDone && gt && gt.table) {
-    html += `<h2>${step()}. Hvor mange stik er meldt?</h2>
-      <div class="chips cols7">${BIDS.map(b => chip('bid', b, d.bid === b, b)).join('')}</div>`;
-    if (gt.trump) html += `<h2>Trumf</h2>
-      <div class="chips">${chip('clubs', 0, !d.clubs, 'Almindelig')}${chip('clubs', 1, d.clubs, '♣ Klør (×2)')}</div>`;
+    html += `<h2>Hvor mange stik er meldt?</h2>
+      <div class="chips cols7">${bidsOf(R).map(b => chip('bid', b, d.bid === b, b)).join('')}</div>`;
+    if (gt.trump && R.clubs) html += `<h2>Trumf</h2>
+      <div class="chips">${chip('clubs', 0, !d.clubs, 'Almindelig')}${chip('clubs', 1, d.clubs, '♣ Klør · dobbelt')}</div>`;
   }
   const bidDone = seatedDone && gt && (!gt.table || d.bid);
   if (bidDone) {
-    html += `<h2>${step()}. Hvem melder?</h2>      <div class="chips">${d.seated.map(i => chip('bidder', i, d.bidder === i, esc(g.players[i]))).join('')}</div>`;
+    html += `<h2>Hvem melder?</h2>      <div class="chips">${d.seated.map(i => chip('bidder', i, d.bidder === i, esc(g.players[i]))).join('')}</div>`;
   }
   if (bidDone && d.bidder !== null && isSol) {
     const sol = gt.name.toLowerCase();
-    html += `<h2>${step()}. Hvem går med?</h2>
-      <p class="hint">Tryk på dem der også spiller ${sol} – hver spiller sin egen.</p>
+    html += `<h2>Hvem går med?</h2>
+      <p class="hint">Vælg dem, der også spiller ${sol} – hver spiller sin egen.</p>
       <div class="chips">${d.seated.filter(i => i !== d.bidder).map(i => chip('join', i, d.joined.includes(i), esc(g.players[i]))).join('')}
         ${chip('join', -1, d.joinDone && !d.joined.length, `Ingen – kun ${esc(g.players[d.bidder])}`)}</div>`;
   } else if (bidDone && d.bidder !== null) {
-    html += `<h2>${step()}. Makker?</h2>
+    html += `<h2>Makker?</h2>
       <div class="chips">${d.seated.filter(i => i !== d.bidder).map(i => chip('partner', i, d.partner === i, esc(g.players[i]))).join('')}
         ${chip('partner', -1, d.partner === -1, 'Ingen – alene (1 mod 3)')}</div>`;
   }
   const callersDone = bidDone && d.bidder !== null && (isSol ? d.joinDone : d.partner !== null);
   if (callersDone && isSol) {
-    html += `<h2>${step()}. ${d.callers.length > 1 ? 'Hvem vandt og tabte?' : `Vandt ${esc(g.players[d.bidder])}?`}</h2>
+    html += `<h2>${d.callers.length > 1 ? 'Hvem vandt og tabte?' : `Vandt ${esc(g.players[d.bidder])}?`}</h2>
       ${d.callers.map(i => `<div class="sol-result">${d.callers.length > 1 ? `<span class="sol-name">${esc(g.players[i])}</span>` : ''}
         <div class="chips">${chip('res', i + ':1', d.results[i] === true, 'Vundet')}${chip('res', i + ':0', d.results[i] === false, 'Tabt')}</div></div>`).join('')}`;
   } else if (callersDone) {
     const who = d.callers.map(i => esc(g.players[i])).join(' & ');
     if (gt.table) {
-      html += `<h2>${step()}. Hvor mange stik fik ${who}?</h2>
+      html += `<h2>Hvor mange stik fik ${who}?</h2>
         <div class="chips cols7 red">${Array.from({ length: 14 }, (_, k) => chip('stik', k, d.stik === k, k)).join('')}</div>`;
     } else {
-      html += `<h2>${step()}. Vandt ${who}?</h2>
+      html += `<h2>Vandt ${who}?</h2>
         <div class="chips">${chip('won', 1, d.won === true, 'Vundet')}${chip('won', 0, d.won === false, 'Tabt')}</div>`;
     }
   }
   const complete = callersDone && (isSol ? d.callers.every(i => d.results[i] !== undefined) : gt.table ? d.stik !== null : d.won !== null);
   const winners = isSol ? d.callers.filter(i => d.results[i] === true) : [];
   const buildRound = () => ({
-    type: d.type, bid: gt.table ? d.bid : null, clubs: gt.trump ? d.clubs : false, seated: d.seated.slice(),
+    type: d.type, bid: gt.table ? d.bid : null, clubs: gt.trump && R.clubs ? d.clubs : false, seated: d.seated.slice(),
     bidder: d.bidder, // who melded (the other caller, if any, is the partner)
     callers: d.callers.slice().sort((a, b) => a - b), stik: gt.table ? d.stik : null,
     won: gt.table ? null : isSol ? winners.length > 0 : d.won,
@@ -597,13 +877,13 @@ function viewRound(id, editK) {
   });
   if (complete) {
     const r = buildRound();
-    const pts = roundPoints(r, n);
+    const pts = roundPoints(r, n, g.rules);
     html += `<div class="card preview">
       <div class="result-msg">${multi
         ? (r.winners.length ? `${r.winners.map(i => esc(g.players[i])).join(' & ')} vandt` : 'Alle sol-spillere tabte')
-        : `${d.callers.map(i => esc(g.players[i])).join(' & ')} ${callerWon(r) ? 'vandt' : 'tabte'}`} – takst ${roundValue(r)}</div>
-      <table class="score"><tr>${d.seated.map(i => `<th style="color:#5d5648">${esc(g.players[i])}</th>`).join('')}</tr>
-      <tr>${d.seated.map(i => pts[i]).map(p => `<td style="color:${p > 0 ? '#2d7a3a' : p < 0 ? 'var(--red)' : 'inherit'};font-weight:700;font-size:18px">${fmt(p)}</td>`).join('')}</tr></table>
+        : `${d.callers.map(i => esc(g.players[i])).join(' & ')} ${callerWon(r) ? 'vandt' : 'tabte'}`} – takst ${roundValue(r, g.rules)}</div>
+      <table class="score"><tr>${d.seated.map(i => `<th style="color:var(--ink-soft)">${esc(g.players[i])}</th>`).join('')}</tr>
+      <tr>${d.seated.map(i => pts[i]).map(p => `<td style="color:${p > 0 ? 'var(--green-ink)' : p < 0 ? 'var(--red)' : 'inherit'};font-weight:700;font-size:18px">${fmt(p)}</td>`).join('')}</tr></table>
     </div>`;
   }
   html += `<button class="primary" id="save" ${complete ? '' : 'disabled'}>${editing !== null ? 'Gem ændringer' : 'Gem runde'}</button>
@@ -646,16 +926,19 @@ function viewRound(id, editK) {
   if (delRound) delRound.onclick = () => askConfirm(`Slet runde ${editing + 1}? Pointene bliver regnet om.`, () => {
     g.rounds.splice(editing, 1); updateGame(g); draft = null; go('#game/' + id);
   }, 'Slet');
-  document.getElementById('save').onclick = () => {
-    if (!complete) return;
+  document.getElementById('save').onclick = e => {
+    if (!complete || e.currentTarget.disabled) return;
+    e.currentTarget.disabled = true; // a quick double tap must not save the round twice
     const r = buildRound();
-    r.points = roundPoints(r, n);
+    r.points = roundPoints(r, n, g.rules);
     feedback('round');
     if (editing !== null) { // correcting an old round: replace it, no streak pop-ups
       r.id = g.rounds[editing].id || roundId();
+      pendingMotion = { prev: totals(g), from: null, winners: [] }; // only the totals count to their new values
       g.rounds[editing] = r; updateGame(g); draft = null; go('#game/' + id); return;
     }
     r.id = roundId();
+    pendingMotion = { prev: totals(g), from: dealerOf(g, g.rounds.length), winners: allIdx(g).filter(i => r.points[i] > 0) };
     const before = gameLive(g);
     g.rounds.push(r);
     const after = gameLive(g);
@@ -669,44 +952,95 @@ function viewRound(id, editK) {
     updateGame(g);
     draft = null;
     go('#game/' + id);
+    const no = g.rounds.length;
+    showUndo(`Runde ${no} er gemt`, () => {
+      const g2 = getGame(id); if (!g2) return;
+      g2.rounds = g2.rounds.filter(x => x.id !== r.id); updateGame(g2);
+      pendingEvents = []; pendingMotion = null;
+      document.querySelectorAll('.event-overlay, .overlay.events').forEach(o => o.remove());
+      if (location.hash === '#game/' + id) viewGame(id);
+    });
   };
 }
 
+// The podium: three felt plinths with a metal band (gold, silver, bronze) under a spotlight.
+// The height follows the place, so a shared place stands equally tall; the winner gets the crown.
+// list: [{ name, pts, place }] in rank order (1st, 2nd, 3rd).
+function podiumHtml(list, rest = []) {
+  const slot = (pos, x) => {
+    if (!x) return '<div class="p3-slot empty"></div>';
+    const at = Math.min(x.place, 3);
+    return `<div class="p3-slot p${pos} at${at}">
+      ${at === 1 ? `<div class="p3-crown">${emblem('crown')}</div>` : ''}
+      <div class="p3-who"><b class="p3-name">${esc(x.name)}</b><span class="p3-pts ${cls(x.pts)}">${fmt(x.pts)}</span></div>
+      <div class="p3-block"><i class="p3-band"></i><span class="p3-num">${x.place}</span></div>
+    </div>`;
+  };
+  return `<div class="podium3">
+    <div class="p3-light" aria-hidden="true"></div>
+    ${slot(2, list[1])}${slot(1, list[0])}${slot(3, list[2])}
+    <div class="p3-floor" aria-hidden="true"></div>
+  </div>
+  ${rest.length ? `<div class="p3-rest">${rest.map(x => `<span><em>${x.place}.</em> ${esc(x.name)} <b class="${cls(x.pts)}">${fmt(x.pts)}</b></span>`).join('')}</div>` : ''}`;
+}
 function viewPodium(id) {
   const g = getGame(id);
   if (!g) return go('#');
   const r = ranking(g);
-  const medal = { 1: '🥇', 2: '🥈', 3: '🥉' };
   // Podium order on screen: 2nd, 1st, 3rd (uses rank positions so ties still fill the podium)
-  const step = (pos, x) => `<div class="step p${pos}">
-      <div class="medal">${medal[x.place] || ''}</div>
-      <div class="pname">${esc(x.name)}</div>
-      <div class="ppts">${fmt(x.pts)}</div>
-      <div class="ppay">betaler ${kr(payment(x.pts))}</div>
-      <div class="chipstack"><div class="chip-top"><span>${x.place}</span></div></div>
-    </div>`;
-  const winners = r.filter(x => x.place === 1).map(x => esc(x.name)).join(' & ');
+  const top = r.filter(x => x.place === 1);
+  const winners = top.map(x => esc(x.name)).join(' & ');
   const played = playedCounts(g);
+  const live = g.rounds.length ? gameLive(g) : null;
+  const t = totals(g);
+  const place = i => 1 + t.filter(v => v > t[i]).length;
+  // the table from the game, everyone in their seat; the winner gets the crown and sits in the middle of the felt
+  const table = live ? roundTable(g.players.length, i => {
+    const a = live.archetypes[i];
+    const win = place(i) === 1;
+    return `${personHtml(g, i, a[0] ? a[0].id : null)}
+      <div class="plate ${plateAbove(g, i) ? 'above' : ''} ${win ? 'win' : ''}" style="${plateStyle(g, i)}">
+        ${win ? `<span class="pl-arch">${emblem('crown')}</span>` : ''}
+        <span class="seat-name">${esc(g.players[i])}</span>
+        <span class="seat-pts ${cls(t[i])}">${fmt(t[i])}</span>
+      </div>`;
+  }, {
+    cls: i => 'avatar-seat' + (place(i) === 1 ? ' winner' : ''),
+    center: `<div class="rc-crown">${emblem('crown')}</div>
+      <div class="felt-kicker">${top.length > 1 ? 'Aftenens vindere' : 'Aftenens vinder'}</div>
+      <div class="rc-name">${winners}</div><div class="felt-rule">♠</div>
+      <div class="rc-pts">${fmt(top[0].pts)} point</div>`,
+  }) : '';
+  const hl = live ? nightTiles(g, live) : [];
   app.innerHTML = `
-    <h1>Resultat</h1>
-    <p class="sub">${gameDate(g)} · ${g.finalScores ? 'indtastet resultat' : `${g.rounds.length} runder${g.players.length > 4 ? ` · ${played[0]} spil pr. spiller` : ''}`}</p>
-    <div class="trophy">🏆</div>
-    <div class="winner">${winners} vinder!</div>
-    <div class="podium-stage">
-      <div class="spotlight"></div>
-      <div class="podium">${step(2, r[1])}${step(1, r[0])}${step(3, r[2])}</div>
-      <div class="podium-rail"></div>
+    <div class="result-head">
+      <div class="rh-kick">${g.groupId && loadGroups().find(x => x.id === g.groupId) ? esc(loadGroups().find(x => x.id === g.groupId).name) : 'Eget spil'}</div>
+      <h1>Aftenens whist</h1>
+      <p class="sub">${gameDate(g)} · ${g.finalScores ? 'indtastet resultat' : `${g.rounds.length} runder${g.players.length > 4 ? ` · ${played[0]} spil pr. spiller` : ''}`}</p>
     </div>
-    ${r.slice(3).map(x => `<div class="card list-item"><div>${x.place}. ${esc(x.name)}</div><div class="li-right"><b>${fmt(x.pts)}</b><small>betaler ${kr(payment(x.pts))}</small></div></div>`).join('')}
-    <div class="pot card"><span>Samlet pulje</span><b>${kr(payments(g).reduce((a, b) => a + b, 0))}</b></div>
-    ${scoreTable(g)}
-    ${scoreChart(g)}
-    <button class="primary" data-go="#">Hjem</button>
-    ${g.groupId ? `<button data-go="#stats/${g.groupId}">🏆 Gruppens leaderboard</button>` : ''}
-    ${g.finalScores ? `<button data-go="#result/${g.id}">Ret resultat</button>` : '<button id="reopen">Genåbn spil</button>'}
-    <button class="danger" id="del">Slet spil</button>
+    <div class="result-grid">
+      <div class="rg-main">
+        ${table ? `<div class="result-table">${table}</div>` : podiumHtml(r.slice(0, 3), r.slice(3))}
+        ${hl.length ? `<div class="hl-row">${hl.map(x => `<div class="hl"><b>${x.big}</b><span>${x.label}</span><em>${esc(x.who)}</em></div>`).join('')}</div>` : ''}
+        <div class="result-actions">
+          <button class="primary" id="sharenight">${icon('share')} Del aftenen</button>
+          <div class="act-grid">
+            ${g.groupId ? `<button data-go="#stats/${g.groupId}">${icon('trophy')} Rangliste</button>` : ''}
+            <button data-go="#">${icon('home')} Hjem</button>
+            ${g.finalScores ? `<button data-go="#result/${g.id}">${icon('reopen')} Ret resultat</button>` : `<button id="reopen">${icon('reopen')} Genåbn</button>`}
+            <button class="danger" id="del">${icon('trash')} Slet spil</button>
+          </div>
+        </div>
+      </div>
+      <div class="rg-side">
+        ${live ? archCardsRow(g, live).replace('Arketyper ved bordet', 'Aftenens arketyper') : ''}
+        ${scoreTable(g)}
+        ${scoreChart(g)}
+      </div>
+    </div>
   `;
   if (celebrateNext) { celebrateNext = false; setTimeout(celebrate, 700); }
+  document.getElementById('sharenight').onclick = () => shareNight(g);
   const reopen = document.getElementById('reopen');
   if (reopen) reopen.onclick = () => { g.endedAt = null; updateGame(g); go('#game/' + id); };
   document.getElementById('del').onclick = () => {
@@ -714,24 +1048,67 @@ function viewPodium(id) {
   };
 }
 
+// The third highlight of the night: the best share of rounds won (of the rounds each one played).
+// A tie on the share goes to the one who won more rounds.
+function nightThird(g) {
+  const P = g.players, wins = P.map(() => 0), played = playedCounts(g);
+  g.rounds.forEach(rd => (rd.points || []).forEach((p, i) => { if (p > 0) wins[i]++; }));
+  const best = P.map((_, i) => ({ i, w: wins[i], n: played[i] })).filter(q => q.n > 0)
+    .sort((a, b) => b.w / b.n - a.w / a.n || b.w - a.w)[0];
+  if (!best || !best.w) return null;
+  return { title: 'Vundne runder', value: `${Math.round(100 * best.w / best.n)}%`, who: P[best.i], sub: `${best.w} af ${best.n} runder` };
+}
+// The three highlights of the night, shared by the result page and the picture.
+function nightTiles(g, live) {
+  const P = g.players, S = live.stats, out = [];
+  let big = null;
+  g.rounds.forEach(rd => (rd.points || []).forEach((p, i) => { if (p > 0 && (!big || p > big.pts)) big = { i, pts: p }; }));
+  if (big) out.push({ big: '+' + big.pts, label: 'Største runde', who: P[big.i] });
+  const hot = S.map((s, i) => ({ i, v: s.hot })).sort((a, b) => b.v - a.v)[0];
+  if (hot && hot.v >= 2) out.push({ big: `${hot.v} i træk`, label: 'Vinderstime', who: P[hot.i] });
+  const th = nightThird(g); if (th) out.push({ big: th.value, label: th.title, who: th.who });
+  return out;
+}
+// The night's highlights, in the same list style as the group's records.
+function nightHighlights(g, live) {
+  const P = g.players, S = live.stats, items = [];
+  let big = null;
+  g.rounds.forEach(rd => rd.points.forEach((p, i) => { if (p > 0 && (!big || p > big.pts)) big = { i, pts: p, rd }; }));
+  if (big) items.push({ icon: '💥', title: 'Største runde', value: '+' + big.pts, who: P[big.i], sub: roundLabel(big.rd) });
+  const hot = S.map((s, i) => ({ i, v: s.hot })).sort((a, b) => b.v - a.v)[0];
+  if (hot && hot.v >= 2) items.push({ icon: '🔥', title: 'Længste vinderstime', value: `${hot.v} i træk`, who: P[hot.i] });
+  const third = nightThird(g); if (third) items.push({ icon: '📈', title: third.title, value: third.value, who: third.who, sub: third.sub });
+  const sol = S.map((s, i) => ({ i, v: s.solWins })).filter(x => x.v > 0).sort((a, b) => b.v - a.v)[0];
+  if (sol) items.push({ icon: '☀️', title: 'Sol vundet', value: String(sol.v), who: P[sol.i] });
+  const alone = S.map((s, i) => ({ i, v: s.aloneWins || 0 })).filter(x => x.v > 0).sort((a, b) => b.v - a.v)[0];
+  if (alone) items.push({ icon: '🐺', title: 'Vundet alene 1 mod 3', value: String(alone.v), who: P[alone.i] });
+  return items.length ? `<h2>Aftenens højdepunkter</h2>${honorList(items)}` : '';
+}
+
 function viewTable() {
-  const rowLabel = { vip1: '1 VIP /<br>Halve' }; // one table row is used for both games
-  const types = GAME_TYPES.filter(t => t.table && t.id === t.row);
+  const grp = activeGroup();
+  const R = groupRules(grp);
+  const types = GAME_TYPES.filter(t => t.table && R.games.includes(t.id));
+  const cap = R.max > 0 ? R.max : null;
   let rows = '';
-  BIDS.forEach(b => types.forEach((t, ti) => {
-    rows += `<tr>${ti === 0 ? `<th rowspan="4">${b}</th>` : ''}<td style="text-align:left">${rowLabel[t.id] || t.name}</td>`;
-    for (let k = 0; k <= 13; k++) rows += `<td class="${k >= b ? 'w' : 'l'}">${tableValue(t.id, b, k)}</td>`;
+  bidsOf(R).forEach(b => types.forEach((t, ti) => {
+    rows += `<tr>${ti === 0 ? `<th rowspan="${types.length}">${b}</th>` : ''}<td style="text-align:left">${t.name}</td>`;
+    for (let k = 0; k <= 13; k++) rows += `<td class="${k >= b ? 'w' : 'l'}">${tableValue(t.id, b, k, R)}</td>`;
     rows += '</tr>';
   }));
+  const fixed = GAME_TYPES.filter(t => !t.table && R.games.includes(t.id));
+  const clubsGames = types.filter(t => t.trump).map(t => t.name).join(', ');
   app.innerHTML = `
     <h1>Takstoversigt</h1>
-    <div style="overflow-x:auto"><table class="ref">
+    <p class="sub">${grp ? esc(grp.name) : 'Standardtakster'}</p>
+    ${types.length ? `<div style="overflow-x:auto"><table class="ref">
       <tr><th></th><th></th>${Array.from({ length: 14 }, (_, k) => `<th>${k}</th>`).join('')}</tr>${rows}
     </table></div>
-    <p class="hint">Rækker: meldte stik. Kolonner: fåede stik. Hvid = vundet, rød = tabt (højst 50).</p>
-    <h2>Ekstra spil</h2>
-    ${GAME_TYPES.filter(t => !t.table).map(t => `<div class="card list-item"><div>${t.name}</div><b>${t.fixed}</b></div>`).join('')}
-    <p class="hint">1 mod 3: melderen får/betaler 3× taksten, de andre 1× hver. 2 mod 2: alle får/betaler 1×. Spillere der sidder over får 0. Klør som trumf (Alm., Halve og alle VIP): taksten fordobles. 1 VIP og Halve tælles efter samme række. Taksten pr. modspiller er højst 50: i 2 mod 2 vinder/taber man højst 50, alene højst 150 (de tre andre højst 50 hver). Point i en runde giver altid 0 i alt. Betaling: alle betaler ${BUY_IN} kr i indskud, og har man minuspoint, betaler man dem oveni (fx −40 point = ${BUY_IN + 40} kr).</p>
+    <p class="hint">Rækker viser meldte stik, kolonner opnåede stik. Hvid er vundet, rød er tabt.${cap ? ` (højst ${cap})` : ''}.</p>` : ''}
+    ${fixed.length ? `<h2>Ekstra spil</h2>
+    ${fixed.map(t => `<div class="card list-item"><div>${t.name}</div><b>${R.fixed[t.id]}</b></div>`).join('')}` : ''}
+    <p class="hint">1 mod 3: Melderen får eller betaler tre gange taksten, de øvrige én gang hver. 2 mod 2: Alle får eller betaler én gang. Spillere, der sidder over, får 0.${R.clubs && clubsGames ? ` Klør som trumf (${clubsGames}): taksten fordobles.` : ''}${cap ? ` Taksten pr. modspiller er højst ${cap}: i 2 mod 2 vinder/taber man højst ${cap}, alene højst ${cap * 3}.` : ''} Point i en runde giver altid 0 i alt.${R.money === 'none' ? ' Der spilles kun om point.' : ` Penge: ${payText(R)} (fx −40 point = ${payLabel(-40, R)}).`}</p>
+    ${grp ? `<button data-go="#rules/${grp.id}">Ret spil og takster</button>` : ''}
     <button data-go="#">Tilbage</button>
   `;
 }
@@ -739,6 +1116,8 @@ function viewTable() {
 // ---------- router ----------
 function route(keepScroll) {
   const [name, id, sub] = location.hash.replace(/^#/, '').split('/');
+  { const gg = (name === 'game' || name === 'round') && id ? getGame(id) : null; keepAwake(!!(gg && !gg.endedAt)); }
+  if (name !== 'game') hideUndo();
   // Cloud version: you log in first. Until the login state is known, show a short "connecting" screen.
   if (window.FIREBASE_CONFIG) {
     if (!window.cloud || !cloud.ready) {
@@ -750,16 +1129,22 @@ function route(keepScroll) {
     scheduleTrophyCheck();
   }
   if (name !== 'round') draft = null;
-  if (name !== 'new' && name !== 'result') newState = null;
+  if (name !== 'new' && name !== 'result' && name !== 'newgroup') newState = null;
   if (name !== 'result') resultState = null;
-  if (keepScroll !== true) window.scrollTo(0, 0);
+  if (keepScroll !== true) {
+    window.scrollTo(0, 0);
+    // a quick rise when you move to another screen (not on background re-renders)
+    app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
+  }
   switch (name) {
     case 'new': return viewNew();
+    case 'newgroup': return viewNewGroup();
     case 'game': return viewGame(id);
     case 'round': return viewRound(id, sub);
     case 'podium': return viewPodium(id);
     case 'result': return viewResult(id);
     case 'table': return viewTable();
+    case 'rules': return viewRules(id, sub);
     case 'stats': return viewStats(id);
     case 'group': return viewGroup(id);
     case 'groups': return viewHome();
@@ -798,13 +1183,13 @@ window.addEventListener('appinstalled', () => { installEvt = null; localStorage.
 function installCard() {
   if (isStandalone() || localStorage.getItem(INSTALL_KEY)) return '';
   return `<div class="install-card">
-    <span class="ic-icon">📲</span>
+    <span class="ic-icon">${icon('install')}</span>
     <div class="ic-text"><b>Føj Whist til hjemmeskærmen</b>
       <small>${installEvt ? 'Så åbner den som en rigtig app – uden browser.'
         : isIOS ? 'Tryk på Del-knappen ⬆︎ nederst og vælg "Føj til hjemmeskærm".'
         : 'Åbn browserens menu (⋮ eller ☰) og vælg "Føj til startskærm" eller "Installér app".'}</small></div>
     ${installEvt ? '<button class="primary" id="installbtn">Installér</button>' : ''}
-    <button class="ic-x" id="installx" aria-label="Luk">✕</button>
+    <button class="ic-x" id="installx" aria-label="Luk">${icon('close')}</button>
   </div>`;
 }
 function bindInstallCard() {
@@ -927,7 +1312,7 @@ function fixSolPoints() {
   let changed = false;
   games.forEach(g => (g.rounds || []).forEach(r => {
     if (!r.multi) return;
-    const p = roundPoints(r, g.players.length);
+    const p = roundPoints(r, g.players.length, g.rules);
     if (p.join() !== (r.points || []).join()) { r.points = p; changed = true; }
   }));
   if (changed) saveGames(games);
@@ -939,7 +1324,7 @@ function recalcIfRulesChanged() {
   const games = loadGames();
   let changed = false;
   games.forEach(g => g.rounds.forEach(r => {
-    const p = roundPoints(r, g.players.length);
+    const p = roundPoints(r, g.players.length, g.rules);
     if (p.join() !== r.points.join()) { r.points = p; changed = true; }
   }));
   if (changed) saveGames(games);

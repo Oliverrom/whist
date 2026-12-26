@@ -95,6 +95,7 @@ async function start() {
     await setDoc(doc(db, 'groups', g.id), clean({
       name: g.name, members: g.members || [], memberUids: [uid], code, createdBy: uid, createdAt: Date.now(),
       seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {}, claims: g.claims || {},
+      ...(g.rules ? { rules: g.rules } : {}),
     }));
     await setDoc(doc(db, 'codes', code), { groupId: g.id });
     return code;
@@ -224,13 +225,14 @@ async function start() {
         if (!isCloudGroup(g.id)) {
           createGroupInCloud(g).catch(e => fail('Kunne ikke oprette gruppen i skyen', e));
         } else if (creating.has(g.id)) {
-          creating.get(g.id).then(() => updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {}, claims: g.claims || {} })))
+          creating.get(g.id).then(() => updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {}, claims: g.claims || {}, ...(g.rules ? { rules: g.rules } : {}) })))
             .catch(e => fail('Kunne ikke opdatere gruppen', e));
         } else {
           const o = old.get(g.id);
-          const fields = x => JSON.stringify([x.name, x.members, x.memberSince || {}, x.claims || {}, x.seasonStart || 0, x.seasons || []]);
+          const fields = x => JSON.stringify([x.name, x.members, x.memberSince || {}, x.claims || {}, x.seasonStart || 0, x.seasons || [], x.rules || null]);
           if (!o || fields(o) !== fields(g)) {
-            updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {}, claims: g.claims || {}, seasonStart: g.seasonStart || 0, seasons: g.seasons || [] }))
+            // rules are only sent once a group has its own (needs the updated Firestore rules)
+            updateDoc(doc(db, 'groups', g.id), clean({ name: g.name, members: g.members, memberSince: g.memberSince || {}, claims: g.claims || {}, seasonStart: g.seasonStart || 0, seasons: g.seasons || [], ...(g.rules ? { rules: g.rules } : {}) }))
               .catch(e => fail('Kunne ikke opdatere gruppen', e));
           }
         }
@@ -271,6 +273,7 @@ async function start() {
       writeLocal(GROUPS, [...fromServer.values()].map(g => ({
         id: g.id, name: g.name, members: g.members || [], code: g.code, cloud: true, createdBy: g.createdBy, memberUids: g.memberUids || [],
         seasonStart: g.seasonStart || 0, seasons: g.seasons || [], memberSince: g.memberSince || {}, claims: g.claims || {},
+        ...(g.rules ? { rules: g.rules } : {}),
       })).concat(pending));
       // listen to games of every group; drop groups we're no longer in
       cloudGroups.forEach((_, gid) => subscribeGames(gid));

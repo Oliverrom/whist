@@ -32,7 +32,8 @@ service cloud.firestore {
         d.get('memberSince', {}) is map && d.get('memberSince', {}).size() <= 40 &&
         d.get('claims', {}) is map && d.get('claims', {}).size() <= 40 &&
         d.get('seasonStart', 0) is number &&
-        d.get('seasons', []) is list && d.get('seasons', []).size() <= 200;
+        d.get('seasons', []) is list && d.get('seasons', []).size() <= 200 &&
+        d.get('rules', {}) is map && d.get('rules', {}).size() <= 20;
     }
     // A member may only add/change/remove their own claim.
     function ownClaimOnly() {
@@ -63,7 +64,7 @@ service cloud.firestore {
 
       allow create: if signedIn() &&
         request.resource.data.keys().hasOnly(['name', 'members', 'memberUids', 'code', 'createdBy', 'createdAt',
-                                              'seasonStart', 'seasons', 'memberSince', 'claims']) &&
+                                              'seasonStart', 'seasons', 'memberSince', 'claims', 'rules']) &&
         request.resource.data.memberUids == [uid()] &&
         request.resource.data.createdBy == uid() &&
         isCode(request.resource.data.code) &&
@@ -76,7 +77,7 @@ service cloud.firestore {
       allow update: if signedIn() && (
         // 1) a member edits the group's contents (name, players, standings, their own claim)
         (uid() in resource.data.memberUids &&
-         changed().hasOnly(['name', 'members', 'memberSince', 'claims', 'seasonStart', 'seasons']) &&
+         changed().hasOnly(['name', 'members', 'memberSince', 'claims', 'seasonStart', 'seasons', 'rules']) &&
          validGroupFields(request.resource.data) &&
          ownClaimOnly()) ||
         // 2) the owner passes the group on to another member
