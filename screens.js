@@ -799,8 +799,8 @@ function viewSettings() {
       <button class="toggle ${settingOn(id) ? 'on' : ''}" data-setting="${id}" aria-pressed="${settingOn(id)}">${settingOn(id) ? 'Til' : 'Fra'}</button>
     </div>`).join('')}
     <div class="setting-row">
-      <span class="st-text"><b>Sprog</b><small>Appens sprog på denne telefon</small></span>
-      <span class="lang-pick">${[['da', 'Dansk'], ['en', 'English']].map(([l, label]) => `<button class="${getLang() === l ? 'on' : ''}" data-lang="${l}" aria-pressed="${getLang() === l}" lang="${l}">${label}</button>`).join('')}</span>
+      <span class="st-text"><b>Sprog</b><small>Tryk for at skifte mellem dansk og engelsk</small></span>
+      <button class="toggle on lang-toggle" data-lang="${getLang() === 'en' ? 'da' : 'en'}" lang="${getLang()}" aria-label="Skift sprog">${getLang() === 'en' ? 'English' : 'Dansk'}</button>
     </div></div>
     <button class="ghost" id="settingsback">Tilbage</button>
   `;

@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION when files change.
-const VERSION = 'whist-v231';
+const VERSION = 'whist-v233';
 const FILES = ['./', 'index.html', 'style.css', 'effects.css', 'i18n-en.js', 'i18n.js', 'firebase-config.js', 'scoring.js', 'stats.js', 'avatars.js', 'effects.js', 'screens.js', 'app.js', 'summary.js', 'cloud.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 // Other hosts we may cache: fonts, the confetti library and the Firebase SDK files.
 // Never the Firebase database/login traffic itself – that must always go live.

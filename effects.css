@@ -1736,3 +1736,5 @@ table.score tr.total td.game { color: var(--text); }
 #app .acc-gear .ic { margin: 0 !important; }
 /* the first card under a section heading always starts the same distance below it */
 #app h2 + .list-item { margin-top: 0 !important; }
+/* settings: every toggle the same width, language included */
+#app .setting-row .toggle { min-width: 96px !important; }

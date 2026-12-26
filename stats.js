@@ -645,8 +645,6 @@ const TROPHIES = [
   { icon: '💪', name: 'Storspiller', desc: 'Vind en melding på 10 stik eller mere', value: s => s.maxBidWon >= 10 ? 1 : 0, goal: 1 },
   { icon: '🎯', name: 'Skarpskytte', desc: 'Få præcis det meldte 10 gange', value: s => s.exact, goal: 10 },
   { icon: '♣', name: 'Klør-konge', desc: 'Vind 3 meldinger med klør som trumf', value: s => s.clubsWins, goal: 3 },
-  { icon: '🐺', name: 'Ensom ulv', desc: 'Gå alene 1 mod 3 og vind', value: s => s.aloneWins, goal: 1 },
-  { icon: '🐺🐺', name: 'Enegænger', desc: 'Vind 5 gange alene 1 mod 3', value: s => s.aloneWins, goal: 5 },
   { icon: '🧗', name: 'Comeback', desc: 'Lig sidst og slut i plus', value: s => s.comebacks, goal: 1 },
   { icon: '🛡️', name: 'Bolværk', desc: 'Stop 25 meldinger som modspiller', value: s => s.defWins, goal: 25 },
   { icon: '💯', name: '100 runder', desc: 'Spil 100 runder', value: s => s.rounds, goal: 100 },
