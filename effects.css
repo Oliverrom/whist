@@ -1729,3 +1729,10 @@ table.score tr.total td.game { color: var(--text); }
 .pcard { border-color: #d9c79b; box-shadow: inset 0 0 0 3px #fffaf0, inset 0 0 0 4px rgba(168, 122, 38, .3), 0 6px 16px rgba(0, 0, 0, .4); }
 /* who pays whom: amounts in the card's own gold */
 .tr-amt { color: #a87a26 !important; font-weight: 800; }
+/* round close buttons: the ✕ sits dead centre */
+#app .ic-x { display: inline-flex !important; align-items: center; justify-content: center; padding: 0 !important; line-height: 0 !important; }
+#app .ic-x .ic { display: block; width: 14px; height: 14px; margin: 0; vertical-align: 0; }
+/* settings gear: no stray right margin, so it sits dead centre */
+#app .acc-gear .ic { margin: 0 !important; }
+/* the first card under a section heading always starts the same distance below it */
+#app h2 + .list-item { margin-top: 0 !important; }
